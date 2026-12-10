@@ -40,6 +40,7 @@ import StudentCertificatesView from './StudentCertificatesView';
 import UserProfileView from './UserProfileView';
 import DashboardHomeView from './DashboardHomeView';
 import CourseCatalogView from './CourseCatalogView';
+import PublicLandingView, { PublicHeader, PublicFooter } from './PublicLandingView';
 import ConfettiCelebration from './ConfettiCelebration';
 import LoadingSkeleton from './LoadingSkeleton';
 import EmptyState from './EmptyState';
@@ -162,7 +163,7 @@ interface CourseDetail {
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [activeTab, setActiveTab] = useState<AppTab>('catalog');
+  const [activeTab, setActiveTab] = useState<AppTab>('landing');
   const [adminSubTab, setAdminSubTab] = useState<AdminSubTab>('summary');
   
   // Catálogo y cursos
@@ -246,7 +247,7 @@ export default function App() {
       purgeAllSessionState();
       setIsFullScreenLogin(true);
       setSessionNotice(notice || 'Sesión cerrada');
-      setActiveTab('catalog');
+      setActiveTab('landing');
     });
 
     return () => setOnUnauthorized(null);
@@ -255,7 +256,7 @@ export default function App() {
   // Navegación según el rol al iniciar sesión o cargar página
   const navigateToRoleHome = (user: User | null) => {
     if (!user) {
-      setActiveTab('catalog');
+      setActiveTab('landing');
       return;
     }
     setActiveTab('home');
@@ -268,8 +269,8 @@ export default function App() {
   // Redirección estricta si un rol abre una vista que no le corresponde (Tarea B)
   useEffect(() => {
     if (!currentUser) {
-      if (activeTab !== 'catalog' && activeTab !== 'course-detail') {
-        setActiveTab('catalog');
+      if (activeTab !== 'landing' && activeTab !== 'catalog' && activeTab !== 'course-detail') {
+        setActiveTab('landing');
       }
       return;
     }
@@ -613,7 +614,7 @@ export default function App() {
       purgeAllSessionState();
       setIsFullScreenLogin(true);
       setSessionNotice('Sesión cerrada');
-      setActiveTab('catalog');
+      setActiveTab('landing');
     }
   };
 
@@ -783,6 +784,132 @@ export default function App() {
       </div>
     );
   };
+
+  // Vistas reutilizables de Catálogo y Detalle (compartidas entre visitante público y estudiante)
+  const catalogViewContent = (
+    <CourseCatalogView
+      courses={catalog}
+      myCourses={myCourses}
+      isLoading={isCatalogLoading}
+      error={catalogError}
+      onRetry={() => loadCatalog(catalogSearch, catalogPriceFilter)}
+      searchTerm={catalogSearch}
+      priceFilter={catalogPriceFilter}
+      onSearchChange={(term) => {
+        setCatalogSearch(term);
+        loadCatalog(term, catalogPriceFilter);
+      }}
+      onPriceFilterChange={(flt) => {
+        setCatalogPriceFilter(flt);
+        loadCatalog(catalogSearch, flt);
+      }}
+      onViewDetails={(slug) => loadCourseDetail(slug)}
+      onEnterClassroom={(slug) => enterClassroom(slug)}
+      onEnrollOrBuy={(courseId, price) => handleEnrollOrBuy(courseId, price)}
+    />
+  );
+
+  const courseDetailViewContent = courseDetail ? (
+    <div className="space-y-8 animate-fade-in max-w-5xl mx-auto">
+      <button
+        onClick={() => setActiveTab('catalog')}
+        className="text-xs font-bold text-[#555861] hover:text-[#F2412C] flex items-center gap-2 transition cursor-pointer"
+      >
+        ← Volver al Catálogo
+      </button>
+
+      {/* Cabecera del Curso */}
+      <div className="bg-white border border-[#D1D5DB] rounded-3xl p-8 shadow-xs flex flex-col md:flex-row gap-8 items-start justify-between">
+        <div className="space-y-4 max-w-2xl">
+          <div className="flex items-center gap-3">
+            <span className="text-xs font-black uppercase px-3 py-1 rounded-xl bg-[#F2412C]/20 text-[#F2412C] border border-[#F2412C]/30">
+              {Number(courseDetail.price) === 0 ? 'Curso Gratuito' : `${courseDetail.price} ${courseDetail.currency}`}
+            </span>
+            <span className="text-xs text-[#555861] flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5" /> Requisito de aprobación: {courseDetail.minWatchPercentage}%
+            </span>
+          </div>
+          <h1 className="text-3xl font-black text-[#2B2D33]">{courseDetail.title}</h1>
+          <p className="text-sm text-[#555861] leading-relaxed">{courseDetail.description}</p>
+        </div>
+
+        {/* Caja de Acción */}
+        <div className="bg-[#F8F9FA] border border-[#D1D5DB] rounded-2xl p-6 w-full md:w-80 space-y-4 shrink-0">
+          <div className="text-center space-y-1">
+            <span className="text-xs text-[#555861]">Inversión</span>
+            <div className="text-3xl font-black text-[#2B2D33]">
+              {Number(courseDetail.price) === 0 ? 'Gratis' : `${courseDetail.price} ${courseDetail.currency}`}
+            </div>
+          </div>
+
+          {myCourses.some((c) => c.courseId === courseDetail.id) ? (
+            <button
+              onClick={() => enterClassroom(courseDetail.slug)}
+              className="w-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold py-3 px-4 rounded-xl shadow-lg shadow-emerald-600/30 transition flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Play className="w-4 h-4" /> Ya estás inscrito: Entrar al Aula
+            </button>
+          ) : pendingOrders.some((o) => o.courseId === courseDetail.id) ? (
+            <div className="p-3 bg-amber-950/60 border border-amber-500/40 rounded-xl text-center space-y-1">
+              <span className="text-xs font-bold text-amber-300 block">⚠️ Orden Pendiente de Pago</span>
+              <p className="text-[11px] text-amber-200/80">
+                Un administrador validará tu pago desde el panel para activar tu acceso.
+              </p>
+            </div>
+          ) : (
+            <button
+              onClick={() => handleEnrollOrBuy(courseDetail.id, courseDetail.price)}
+              className="w-full bg-[#F2412C] hover:bg-[#F5543F] text-white text-xs font-bold py-3 px-4 rounded-xl shadow-lg shadow-[#F2412C]/30 transition flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <ShoppingBag className="w-4 h-4" />
+              {Number(courseDetail.price) === 0 ? 'Inscribirme Gratis Ahora' : 'Comprar Curso Ahora'}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Temario de Módulos y Lecciones */}
+      <div className="space-y-4">
+        <h2 className="text-xl font-black text-[#2B2D33]">Temario del Curso</h2>
+        <div className="space-y-3">
+          {courseDetail.modules.map((m) => (
+            <div key={m.id} className="bg-white border border-[#D1D5DB] rounded-2xl p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-8 h-8 rounded-xl bg-[#363940] flex items-center justify-center font-bold text-xs text-[#F2412C]">
+                    {m.orderIndex}
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-[#2B2D33]">{m.title}</h3>
+                    {m.description && <p className="text-xs text-[#555861]">{m.description}</p>}
+                  </div>
+                </div>
+                <span className="text-xs text-[#636870] font-medium">
+                  {m.lessons.length} lección(es)
+                </span>
+              </div>
+
+              <div className="pl-11 space-y-2 border-t border-[#E4E6EA] pt-3">
+                {m.lessons.map((l) => (
+                  <div key={l.id} className="flex items-center justify-between text-xs py-1.5 text-[#2B2D33]">
+                    <span className="flex items-center gap-2">
+                      <FileText className="w-3.5 h-3.5 text-[#636870]" />
+                      {l.title}
+                    </span>
+                    {l.videoDurationSeconds && (
+                      <span className="text-[#636870] font-mono text-[11px]">
+                        {Math.floor(l.videoDurationSeconds / 60)}:{(l.videoDurationSeconds % 60).toString().padStart(2, '0')} min
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  ) : null;
 
   // Pantalla de login a pantalla completa (sin sidebar) - Tarea A: cerrar sesión real
   if (isFullScreenLogin) {
@@ -957,7 +1084,19 @@ export default function App() {
                 : '¿Ya tienes una cuenta? Inicia sesión'}
             </button>
 
-            <div>
+            <div className="flex items-center justify-center gap-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsFullScreenLogin(false);
+                  setSessionNotice(null);
+                  setActiveTab('landing');
+                }}
+                className="text-xs text-[#9EA3AC] hover:text-[#636870] font-medium underline cursor-pointer"
+              >
+                Ir a la página principal
+              </button>
+              <span className="text-[#D1D5DB]">•</span>
               <button
                 type="button"
                 onClick={() => {
@@ -967,7 +1106,7 @@ export default function App() {
                 }}
                 className="text-xs text-[#9EA3AC] hover:text-[#636870] font-medium underline cursor-pointer"
               >
-                Explorar catálogo como visitante
+                Explorar catálogo
               </button>
             </div>
           </div>
@@ -998,202 +1137,158 @@ export default function App() {
         </div>
       )}
 
-      {/* Sidebar fijo para Escritorio y Drawer para Móvil */}
-      <Sidebar
-        currentUser={currentUser}
-        activeTab={activeTab}
-        adminTab={adminSubTab}
-        isCreatingCourse={isWizardOpenInTeacherView || activeTab === 'create-course'}
-        hasActiveClassroom={Boolean(classroomData)}
-        onNavigate={(tab, aTab) => {
-          if (aTab) {
-            setAdminSubTab(aTab);
-          }
-          if (tab === 'my-courses') {
-            loadMyCourses();
-          } else if (tab === 'my-orders') {
-            loadMyOrders();
-          }
-          setActiveTab(tab);
-          setIsMobileMenuOpen(false);
-        }}
-        onCreateCourse={handleCreateCourseFromSidebar}
-        onOpenAuth={() => {
-          setAuthMode('login');
-          setAuthModalOpen(true);
-          setIsMobileMenuOpen(false);
-        }}
-        onLogout={handleLogout}
-        isOpenMobile={isMobileMenuOpen}
-        onCloseMobile={() => setIsMobileMenuOpen(false)}
-        onOpenVerify={() => setIsVerifyModalOpen(true)}
-      />
+      {!currentUser ? (
+        /* ============================================================== */
+        /* LAYOUT PÚBLICO (SIN SESIÓN): INICIO PÚBLICO / CATÁLOGO / DETALLE */
+        /* ============================================================== */
+        <div className="flex-1 flex flex-col min-w-0">
+          <PublicHeader
+            activeTab={activeTab === 'catalog' || activeTab === 'course-detail' ? activeTab : 'landing'}
+            onNavigate={(tab) => {
+              setActiveTab(tab);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onOpenLogin={() => {
+              setAuthMode('login');
+              setAuthMsg(null);
+              setAuthModalOpen(true);
+            }}
+            onOpenRegister={() => {
+              setAuthMode('register');
+              setAuthMsg(null);
+              setAuthModalOpen(true);
+            }}
+            onOpenVerify={(code) => {
+              if (code) setVerifyCertificateCode(code);
+              setIsVerifyModalOpen(true);
+            }}
+          />
 
-      {/* Contenedor Principal (con padding izquierdo en Desktop para el Sidebar) */}
-      <div className="flex-1 flex flex-col min-w-0 md:pl-64">
-        {/* Barra superior móvil con menú hamburguesa */}
-        <header className="md:hidden sticky top-0 z-30 bg-[#2B2D33] border-b border-[#363940] px-4 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => setIsMobileMenuOpen(true)}
-              className="p-2 rounded-xl bg-[#363940] text-white hover:bg-[#40444B] transition cursor-pointer"
-              aria-label="Abrir menú"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-            <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-xl bg-[#F2412C] flex items-center justify-center text-white">
-                <GraduationCap className="w-4 h-4" />
-              </div>
-              <span className="font-black text-white text-base">EducaSuite 360</span>
-            </div>
-          </div>
-
-          {currentUser ? (
-            <div className="w-8 h-8 rounded-xl bg-[#363940] flex items-center justify-center text-white font-bold text-xs border border-white/10">
-              {currentUser.fullName ? currentUser.fullName.charAt(0).toUpperCase() : 'U'}
-            </div>
+          {activeTab === 'catalog' ? (
+            <main className="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto">
+              {catalogViewContent}
+            </main>
+          ) : activeTab === 'course-detail' && courseDetail ? (
+            <main className="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto">
+              {courseDetailViewContent}
+            </main>
           ) : (
-            <button
-              onClick={() => {
+            <PublicLandingView
+              courses={catalog}
+              isLoadingCourses={isCatalogLoading}
+              coursesError={catalogError}
+              onRetryCourses={() => loadCatalog(catalogSearch, catalogPriceFilter)}
+              onGoCatalog={() => {
+                setActiveTab('catalog');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onViewCourse={(slug) => loadCourseDetail(slug)}
+              onEnrollOrBuy={(courseId, price) => handleEnrollOrBuy(courseId, price)}
+              onOpenLogin={() => {
                 setAuthMode('login');
+                setAuthMsg(null);
                 setAuthModalOpen(true);
               }}
-              className="px-3 py-1.5 rounded-xl bg-[#F2412C] hover:bg-[#D93522] text-white font-bold text-xs cursor-pointer"
-            >
-              Acceder
-            </button>
+              onOpenRegister={() => {
+                setAuthMode('register');
+                setAuthMsg(null);
+                setAuthModalOpen(true);
+              }}
+              onOpenVerify={(code) => {
+                if (code) setVerifyCertificateCode(code);
+                setIsVerifyModalOpen(true);
+              }}
+            />
           )}
-        </header>
 
-      {/* CONTENIDO PRINCIPAL POR VISTA */}
-      <main className="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto">
-        {/* VISTA 1: CATÁLOGO DE CURSOS (ATRACTIVO V3.0) */}
-        {activeTab === 'catalog' && (!currentUser || currentUser.role === 'estudiante' || currentUser.role === 'student') && (
-          <CourseCatalogView
-            courses={catalog}
-            myCourses={myCourses}
-            isLoading={isCatalogLoading}
-            error={catalogError}
-            onRetry={() => loadCatalog(catalogSearch, catalogPriceFilter)}
-            searchTerm={catalogSearch}
-            priceFilter={catalogPriceFilter}
-            onSearchChange={(term) => {
-              setCatalogSearch(term);
-              loadCatalog(term, catalogPriceFilter);
+          <PublicFooter
+            onNavigate={(tab) => {
+              setActiveTab(tab);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            onPriceFilterChange={(flt) => {
-              setCatalogPriceFilter(flt);
-              loadCatalog(catalogSearch, flt);
+            onOpenLogin={() => {
+              setAuthMode('login');
+              setAuthMsg(null);
+              setAuthModalOpen(true);
             }}
-            onViewDetails={(slug) => loadCourseDetail(slug)}
-            onEnterClassroom={(slug) => enterClassroom(slug)}
-            onEnrollOrBuy={(courseId, price) => handleEnrollOrBuy(courseId, price)}
+            onOpenRegister={() => {
+              setAuthMode('register');
+              setAuthMsg(null);
+              setAuthModalOpen(true);
+            }}
+            onOpenVerify={(code) => {
+              if (code) setVerifyCertificateCode(code);
+              setIsVerifyModalOpen(true);
+            }}
           />
-        )}
+        </div>
+      ) : (
+        /* ============================================================== */
+        /* LAYOUT AUTENTICADO CON SIDEBAR                                 */
+        /* ============================================================== */
+        <>
+          <Sidebar
+            currentUser={currentUser}
+            activeTab={activeTab}
+            adminTab={adminSubTab}
+            isCreatingCourse={isWizardOpenInTeacherView || activeTab === 'create-course'}
+            hasActiveClassroom={Boolean(classroomData)}
+            onNavigate={(tab, aTab) => {
+              if (aTab) {
+                setAdminSubTab(aTab);
+              }
+              if (tab === 'my-courses') {
+                loadMyCourses();
+              } else if (tab === 'my-orders') {
+                loadMyOrders();
+              }
+              setActiveTab(tab);
+              setIsMobileMenuOpen(false);
+            }}
+            onCreateCourse={handleCreateCourseFromSidebar}
+            onOpenAuth={() => {
+              setAuthMode('login');
+              setAuthModalOpen(true);
+              setIsMobileMenuOpen(false);
+            }}
+            onLogout={handleLogout}
+            isOpenMobile={isMobileMenuOpen}
+            onCloseMobile={() => setIsMobileMenuOpen(false)}
+            onOpenVerify={() => setIsVerifyModalOpen(true)}
+          />
 
-        {/* VISTA 2: DETALLE DEL CURSO Y TEMARIO */}
-        {activeTab === 'course-detail' && courseDetail && (!currentUser || currentUser.role === 'estudiante' || currentUser.role === 'student') && (
-          <div className="space-y-8 animate-fade-in max-w-5xl mx-auto">
-            <button
-              onClick={() => setActiveTab('catalog')}
-              className="text-xs font-bold text-[#555861] hover:text-white flex items-center gap-2 transition"
-            >
-              ← Volver al Catálogo
-            </button>
-
-            {/* Cabecera del Curso */}
-            <div className="bg-white border border-[#D1D5DB] rounded-3xl p-8 shadow-xs flex flex-col md:flex-row gap-8 items-start justify-between">
-              <div className="space-y-4 max-w-2xl">
-                <div className="flex items-center gap-3">
-                  <span className="text-xs font-black uppercase px-3 py-1 rounded-xl bg-[#F2412C]/20 text-[#F2412C] border border-[#F2412C]/30">
-                    {Number(courseDetail.price) === 0 ? 'Curso Gratuito' : `${courseDetail.price} ${courseDetail.currency}`}
-                  </span>
-                  <span className="text-xs text-[#555861] flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5" /> Requisito de aprobación: {courseDetail.minWatchPercentage}%
-                  </span>
+          {/* Contenedor Principal (con padding izquierdo en Desktop para el Sidebar) */}
+          <div className="flex-1 flex flex-col min-w-0 md:pl-64">
+            {/* Barra superior móvil con menú hamburguesa */}
+            <header className="md:hidden sticky top-0 z-30 bg-[#2B2D33] border-b border-[#363940] px-4 py-3 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={() => setIsMobileMenuOpen(true)}
+                  className="p-2 rounded-xl bg-[#363940] text-white hover:bg-[#40444B] transition cursor-pointer"
+                  aria-label="Abrir menú"
+                >
+                  <Menu className="w-5 h-5" />
+                </button>
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-xl bg-[#F2412C] flex items-center justify-center text-white">
+                    <GraduationCap className="w-4 h-4" />
+                  </div>
+                  <span className="font-black text-white text-base">EducaSuite 360</span>
                 </div>
-                <h1 className="text-3xl font-black text-[#2B2D33]">{courseDetail.title}</h1>
-                <p className="text-sm text-[#555861] leading-relaxed">{courseDetail.description}</p>
               </div>
 
-              {/* Caja de Acción */}
-              <div className="bg-[#F8F9FA] border border-[#D1D5DB] rounded-2xl p-6 w-full md:w-80 space-y-4 shrink-0">
-                <div className="text-center space-y-1">
-                  <span className="text-xs text-[#555861]">Inversión</span>
-                  <div className="text-3xl font-black text-[#2B2D33]">
-                    {Number(courseDetail.price) === 0 ? 'Gratis' : `${courseDetail.price} ${courseDetail.currency}`}
-                  </div>
-                </div>
-
-                {myCourses.some((c) => c.courseId === courseDetail.id) ? (
-                  <button
-                    onClick={() => enterClassroom(courseDetail.slug)}
-                    className="w-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold py-3 px-4 rounded-xl shadow-lg shadow-emerald-600/30 transition flex items-center justify-center gap-2"
-                  >
-                    <Play className="w-4 h-4" /> Ya estás inscrito: Entrar al Aula
-                  </button>
-                ) : pendingOrders.some((o) => o.courseId === courseDetail.id) ? (
-                  <div className="p-3 bg-amber-950/60 border border-amber-500/40 rounded-xl text-center space-y-1">
-                    <span className="text-xs font-bold text-amber-300 block">⚠️ Orden Pendiente de Pago</span>
-                    <p className="text-[11px] text-amber-200/80">
-                      Un administrador validará tu pago desde el panel para activar tu acceso.
-                    </p>
-                  </div>
-                ) : (
-                  <button
-                    onClick={() => handleEnrollOrBuy(courseDetail.id, courseDetail.price)}
-                    className="w-full bg-[#F2412C] hover:bg-[#F5543F] text-white text-xs font-bold py-3 px-4 rounded-xl shadow-lg shadow-[#F2412C]/30 transition flex items-center justify-center gap-2"
-                  >
-                    <ShoppingBag className="w-4 h-4" />
-                    {Number(courseDetail.price) === 0 ? 'Inscribirme Gratis Ahora' : 'Comprar Curso Ahora'}
-                  </button>
-                )}
+              <div className="w-8 h-8 rounded-xl bg-[#363940] flex items-center justify-center text-white font-bold text-xs border border-white/10">
+                {currentUser.fullName ? currentUser.fullName.charAt(0).toUpperCase() : 'U'}
               </div>
-            </div>
+            </header>
 
-            {/* Temario de Módulos y Lecciones */}
-            <div className="space-y-4">
-              <h2 className="text-xl font-black text-[#2B2D33]">Temario del Curso</h2>
-              <div className="space-y-3">
-                {courseDetail.modules.map((m) => (
-                  <div key={m.id} className="bg-white border border-[#D1D5DB] rounded-2xl p-5 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-xl bg-[#363940] flex items-center justify-center font-bold text-xs text-[#F2412C]">
-                          {m.orderIndex}
-                        </div>
-                        <div>
-                          <h3 className="text-sm font-bold text-[#2B2D33]">{m.title}</h3>
-                          {m.description && <p className="text-xs text-[#555861]">{m.description}</p>}
-                        </div>
-                      </div>
-                      <span className="text-xs text-[#636870] font-medium">
-                        {m.lessons.length} lección(es)
-                      </span>
-                    </div>
+            {/* CONTENIDO PRINCIPAL POR VISTA */}
+            <main className="flex-1 p-4 sm:p-8 max-w-7xl w-full mx-auto">
+              {/* VISTA 1: CATÁLOGO DE CURSOS (ATRACTIVO V3.0) */}
+              {activeTab === 'catalog' && (currentUser.role === 'estudiante' || currentUser.role === 'student') && catalogViewContent}
 
-                    <div className="pl-11 space-y-2 border-t border-[#E4E6EA] pt-3">
-                      {m.lessons.map((l) => (
-                        <div key={l.id} className="flex items-center justify-between text-xs py-1.5 text-[#2B2D33]">
-                          <span className="flex items-center gap-2">
-                            <FileText className="w-3.5 h-3.5 text-[#636870]" />
-                            {l.title}
-                          </span>
-                          {l.videoDurationSeconds && (
-                            <span className="text-[#636870] font-mono text-[11px]">
-                              {Math.floor(l.videoDurationSeconds / 60)}:{(l.videoDurationSeconds % 60).toString().padStart(2, '0')} min
-                            </span>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
+              {/* VISTA 2: DETALLE DEL CURSO Y TEMARIO */}
+              {activeTab === 'course-detail' && courseDetail && (currentUser.role === 'estudiante' || currentUser.role === 'student') && courseDetailViewContent}
 
         {/* VISTA: PANEL DE INICIO POR ROL (ESTUDIANTE / DOCENTE / ADMIN) */}
         {activeTab === 'home' && currentUser && (
@@ -1843,8 +1938,10 @@ export default function App() {
             <AdminPanel initialTab={adminSubTab} />
           </div>
         )}
-      </main>
-      </div>
+            </main>
+          </div>
+        </>
+      )}
 
       {/* MODAL DE AUTENTICACIÓN (LOGIN Y REGISTRO CON ACCESO RÁPIDO PARA DEMO) */}
       {authModalOpen && (

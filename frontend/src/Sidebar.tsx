@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 
 export type AppTab =
+  | 'landing'
   | 'home'
   | 'catalog'
   | 'course-detail'
@@ -80,7 +81,7 @@ export default function Sidebar({
     } else if (isEstudiante) {
       onNavigate('my-courses');
     } else {
-      onNavigate('catalog');
+      onNavigate('landing');
     }
     onCloseMobile();
   };
@@ -95,8 +96,18 @@ export default function Sidebar({
   }[] = [];
 
   if (isVisitante) {
-    // Visitante: solo Catálogo e Iniciar sesión
+    // Visitante: Inicio, Catálogo e Iniciar sesión
     navItems = [
+      {
+        id: 'landing',
+        label: 'Inicio',
+        icon: LayoutDashboard,
+        isActive: activeTab === 'landing',
+        onClick: () => {
+          onNavigate('landing');
+          onCloseMobile();
+        },
+      },
       {
         id: 'catalog',
         label: 'Catálogo',
