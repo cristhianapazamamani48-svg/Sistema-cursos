@@ -20,6 +20,9 @@ export const envSchema = z.object({
   SESSION_COOKIE_NAME: z.string().default('sid'),
   SESSION_MAX_AGE_DAYS: z.coerce.number().default(30),
   CSRF_SECRET: z.string().min(16).optional(),
+
+  // Google Identity Services (solo ID público de cliente; nunca requiere secreto)
+  GOOGLE_CLIENT_ID: z.string().trim().min(1).optional(),
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;

@@ -15,3 +15,9 @@ export const loginSchema = z.object({
 });
 
 export type LoginDto = z.infer<typeof loginSchema>;
+
+export const googleLoginSchema = z.object({
+  idToken: z.string().min(10, 'Token de Google inválido'),
+});
+
+export type GoogleLoginDto = z.infer<typeof googleLoginSchema>;

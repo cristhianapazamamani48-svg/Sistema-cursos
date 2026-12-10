@@ -42,7 +42,7 @@ export class SessionGuard implements CanActivate {
     const method = request.method.toUpperCase();
     const mutatingMethods = ['POST', 'PUT', 'PATCH', 'DELETE'];
     if (mutatingMethods.includes(method)) {
-      const publicAuthRoutes = ['/api/auth/login', '/api/auth/register'];
+      const publicAuthRoutes = ['/api/auth/login', '/api/auth/register', '/api/auth/google'];
       const path = request.originalUrl || request.url;
       if (!publicAuthRoutes.some((route) => path.startsWith(route))) {
         const clientToken =

@@ -41,6 +41,7 @@ import UserProfileView from './UserProfileView';
 import DashboardHomeView from './DashboardHomeView';
 import CourseCatalogView from './CourseCatalogView';
 import PublicLandingView, { PublicHeader, PublicFooter } from './PublicLandingView';
+import GoogleAuthButton from './GoogleAuthButton';
 import ConfettiCelebration from './ConfettiCelebration';
 import LoadingSkeleton from './LoadingSkeleton';
 import EmptyState from './EmptyState';
@@ -605,6 +606,33 @@ export default function App() {
     setAuthMode('login');
   };
 
+  const handleGoogleLogin = async (idToken: string) => {
+    setAuthMsg(null);
+    try {
+      const res = await api('/api/auth/google', {
+        method: 'POST',
+        body: JSON.stringify({ idToken }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Error al iniciar sesión con Google');
+
+      setCurrentUser(data.user);
+      if (data.csrfToken) {
+        setGlobalCsrfToken(data.csrfToken);
+      }
+      setAuthModalOpen(false);
+      setIsFullScreenLogin(false);
+      setSessionNotice(null);
+      setEmail('');
+      setPassword('');
+      setFullName('');
+      showToast('success', `¡Bienvenido, ${data.user.fullName}!`);
+      navigateToRoleHome(data.user);
+    } catch (err: any) {
+      setAuthMsg({ type: 'error', text: err.message || 'Error al autenticar con Google' });
+    }
+  };
+
   const handleLogout = async () => {
     try {
       await api('/api/auth/logout', { method: 'POST', skipAuthRedirect: true });
@@ -1068,6 +1096,11 @@ export default function App() {
               <span>{authMode === 'login' ? 'Entrar a la Plataforma' : 'Crear mi Cuenta'}</span>
             </button>
           </form>
+
+          {/* Continuar con Google (Login y Registro) */}
+          <div className="mt-4">
+            <GoogleAuthButton onCredential={handleGoogleLogin} />
+          </div>
 
           {/* Alternar entre login / registro y salir al catálogo */}
           <div className="mt-5 pt-4 border-t border-[#E4E6EA] text-center space-y-3">
@@ -2053,11 +2086,14 @@ export default function App() {
 
               <button
                 type="submit"
-                className="w-full bg-[#F2412C] hover:bg-[#F5543F] text-white font-bold text-xs py-3 rounded-xl transition shadow-lg shadow-[#F2412C]/30"
+                className="w-full bg-[#F2412C] hover:bg-[#F5543F] text-white font-bold text-xs py-3 rounded-xl transition shadow-lg shadow-[#F2412C]/30 cursor-pointer"
               >
                 {authMode === 'login' ? 'Entrar a la Plataforma' : 'Registrarme'}
               </button>
             </form>
+
+            {/* Continuar con Google (Login y Registro) */}
+            <GoogleAuthButton onCredential={handleGoogleLogin} />
 
             <div className="text-center pt-2 border-t border-[#363940]">
               <button

@@ -4,6 +4,7 @@ import {
   ConflictException,
   UnauthorizedException,
   NotFoundException,
+  ServiceUnavailableException,
   HttpException,
   HttpStatus,
 } from '@nestjs/common';
@@ -11,6 +12,7 @@ import { ConfigService } from '@nestjs/config';
 import { eq, and, gt, lte } from 'drizzle-orm';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
+import { OAuth2Client } from 'google-auth-library';
 import { DRIZZLE_DB, DrizzleDb } from '../database/database.provider';
 import {
   users,
@@ -166,7 +168,16 @@ export class AuthService {
     // Login exitoso: limpiar contador de intentos fallidos
     this.resetLoginRateLimit(rateLimitKey);
 
-    // Crear sesión
+    return this.createSessionForUser(user, meta);
+  }
+
+  /**
+   * Crea sesión en base de datos y retorna token raw, usuario seguro y CSRF token
+   */
+  private async createSessionForUser(
+    user: User,
+    meta: { ip?: string; userAgent?: string },
+  ): Promise<{ rawToken: string; user: Omit<User, 'passwordHash'>; csrfToken: string }> {
     const rawToken = this.generateSecureToken(32);
     const tokenHash = this.hashToken(rawToken);
     const csrfToken = this.generateSecureToken(16);
@@ -186,6 +197,97 @@ export class AuthService {
 
     const { passwordHash: _, ...safeUser } = user;
     return { rawToken, user: safeUser, csrfToken };
+  }
+
+  /**
+   * Autenticación o registro automático como estudiante mediante Google Identity Services (id_token).
+   * Nunca asigna roles distintos de 'estudiante' por esta vía.
+   */
+  async loginWithGoogle(
+    idToken: string,
+    meta: { ip?: string; userAgent?: string },
+  ): Promise<{ rawToken: string; user: Omit<User, 'passwordHash'>; csrfToken: string }> {
+    const googleClientId = this.configService.get<string>('GOOGLE_CLIENT_ID');
+    if (!googleClientId) {
+      throw new ServiceUnavailableException(
+        'El inicio de sesión con Google no está configurado en el servidor.',
+      );
+    }
+
+    let payload;
+    try {
+      const client = new OAuth2Client(googleClientId);
+      const ticket = await client.verifyIdToken({
+        idToken,
+        audience: googleClientId,
+      });
+      payload = ticket.getPayload();
+    } catch {
+      throw new UnauthorizedException('Token de Google inválido o expirado.');
+    }
+
+    if (!payload || !payload.email || !payload.email_verified) {
+      throw new UnauthorizedException(
+        'La cuenta de Google no tiene un correo electrónico verificado.',
+      );
+    }
+
+    const normalizedEmail = payload.email.toLowerCase().trim();
+    const googleName = payload.name?.trim() || normalizedEmail.split('@')[0];
+    const googlePicture = payload.picture?.trim() || null;
+
+    // Limpieza oportunista de sesiones expiradas
+    this.cleanExpiredSessions().catch(() => {});
+
+    let [user] = await this.db
+      .select()
+      .from(users)
+      .where(eq(users.email, normalizedEmail))
+      .limit(1);
+
+    if (user) {
+      if (!user.isActive) {
+        throw new UnauthorizedException('La cuenta de usuario está desactivada.');
+      }
+
+      // Completar avatar o verificación de email si estaban vacíos, sin alterar nunca el rol existente
+      const updates: Partial<typeof users.$inferInsert> = {};
+      if (!user.avatarUrl && googlePicture) {
+        updates.avatarUrl = googlePicture;
+      }
+      if (!user.emailVerifiedAt) {
+        updates.emailVerifiedAt = new Date();
+      }
+      if (Object.keys(updates).length > 0) {
+        const [updated] = await this.db
+          .update(users)
+          .set({ ...updates, updatedAt: new Date() })
+          .where(eq(users.id, user.id))
+          .returning();
+        if (updated) user = updated;
+      }
+    } else {
+      // Crear cuenta nueva siempre con rol 'estudiante'
+      const randomPassword = crypto.randomBytes(32).toString('hex');
+      const passwordHash = await bcrypt.hash(randomPassword, 12);
+
+      const [created] = await this.db
+        .insert(users)
+        .values({
+          email: normalizedEmail,
+          passwordHash,
+          fullName: googleName,
+          avatarUrl: googlePicture,
+          role: 'estudiante',
+          isActive: true,
+          emailVerifiedAt: new Date(),
+        })
+        .returning();
+
+      user = created;
+    }
+
+    return this.createSessionForUser(user, meta);
   }
 
   /**

@@ -13,7 +13,13 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Request, Response } from 'express';
 import { AuthService } from './auth.service';
-import { RegisterDto, registerSchema, LoginDto, loginSchema } from './dto/auth.dto';
+import {
+  RegisterDto,
+  registerSchema,
+  LoginDto,
+  loginSchema,
+  googleLoginSchema,
+} from './dto/auth.dto';
 import { SessionGuard } from './guards/session.guard';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { User } from '../database/schema/users.schema';
@@ -65,6 +71,51 @@ export class AuthController {
       userAgent,
     });
 
+    this.setSessionCookie(res, rawToken);
+
+    return {
+      message: 'Inicio de sesión exitoso',
+      user,
+      csrfToken,
+    };
+  }
+
+  @Post('google')
+  @HttpCode(HttpStatus.OK)
+  async loginWithGoogle(
+    @Body() body: Record<string, unknown>,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const parseResult = googleLoginSchema.safeParse({
+      idToken: body?.idToken ?? body?.credential,
+    });
+
+    if (!parseResult.success) {
+      throw new BadRequestException({
+        message: 'Token de Google inválido o ausente',
+        errors: parseResult.error.format(),
+      });
+    }
+
+    const ip = req.ip || req.socket.remoteAddress || '127.0.0.1';
+    const userAgent = req.headers['user-agent'];
+
+    const { rawToken, user, csrfToken } = await this.authService.loginWithGoogle(
+      parseResult.data.idToken,
+      { ip, userAgent },
+    );
+
+    this.setSessionCookie(res, rawToken);
+
+    return {
+      message: 'Sesión iniciada con Google exitosamente',
+      user,
+      csrfToken,
+    };
+  }
+
+  private setSessionCookie(res: Response, rawToken: string) {
     const cookieName = this.configService.get<string>('SESSION_COOKIE_NAME', 'sid');
     const isProduction = this.configService.get<string>('NODE_ENV') === 'production';
     const maxAgeDays = this.configService.get<number>('SESSION_MAX_AGE_DAYS', 30);
@@ -77,12 +128,6 @@ export class AuthController {
       maxAge: maxAgeDays * 24 * 60 * 60 * 1000,
       path: '/',
     });
-
-    return {
-      message: 'Inicio de sesión exitoso',
-      user,
-      csrfToken,
-    };
   }
 
   @Post('logout')
