@@ -1,6 +1,7 @@
 import {
   Injectable,
   Inject,
+  Optional,
   NotFoundException,
   BadRequestException,
   ConflictException,
@@ -16,12 +17,14 @@ import {
   AdminEnrollDto,
   RejectOrderDto,
 } from './dto/order.dto';
+import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
 export class OrdersService {
   constructor(
     @Inject(PG_POOL) private readonly pool: Pool,
     @Inject(DRIZZLE_DB) private readonly db: DrizzleDb,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
 
   /**
@@ -94,6 +97,7 @@ export class OrdersService {
       }
 
       await client.query('COMMIT');
+
       return {
         message: priceNum === 0 ? 'Curso gratuito activado con éxito' : 'Orden de compra creada',
         id: Number(newOrder.id),
@@ -121,7 +125,11 @@ export class OrdersService {
       await client.query('BEGIN');
 
       const orderRes = await client.query(
-        `SELECT id, user_id, course_id, amount, status FROM orders WHERE id = $1 FOR UPDATE;`,
+        `SELECT o.id, o.user_id, o.course_id, o.amount, o.status, c.title as course_title
+           FROM orders o
+           LEFT JOIN courses c ON c.id = o.course_id
+          WHERE o.id = $1
+          FOR UPDATE OF o;`,
         [orderId],
       );
 
@@ -172,6 +180,17 @@ export class OrdersService {
       );
 
       await client.query('COMMIT');
+
+      const courseTitle = order.course_title || `Curso #${order.course_id}`;
+      await this.notificationsService?.createNotification({
+        userId: Number(order.user_id),
+        type: 'payment_approved',
+        title: 'Pago aprobado',
+        message: `Tu pago por "${courseTitle}" fue aprobado y tu inscripción ya está activa.`,
+        link: 'my-courses',
+        metadata: { orderId, enrollmentId, courseId: Number(order.course_id) },
+      });
+
       return {
         message: 'Pago confirmado e inscripción activada exitosamente',
         orderId,
@@ -194,7 +213,11 @@ export class OrdersService {
       await client.query('BEGIN');
 
       const orderRes = await client.query(
-        `SELECT id, status FROM orders WHERE id = $1 FOR UPDATE;`,
+        `SELECT o.id, o.user_id, o.course_id, o.status, c.title as course_title
+           FROM orders o
+           LEFT JOIN courses c ON c.id = o.course_id
+          WHERE o.id = $1
+          FOR UPDATE OF o;`,
         [orderId],
       );
 
@@ -227,6 +250,18 @@ export class OrdersService {
       );
 
       await client.query('COMMIT');
+
+      const courseTitle = order.course_title || `Curso #${order.course_id}`;
+      const reasonSuffix = dto.reason?.trim() ? ` Motivo: ${dto.reason.trim()}` : '';
+      await this.notificationsService?.createNotification({
+        userId: Number(order.user_id),
+        type: 'payment_rejected',
+        title: 'Pago rechazado',
+        message: `Tu pago por "${courseTitle}" fue rechazado.${reasonSuffix}`,
+        link: 'my-orders',
+        metadata: { orderId, courseId: Number(order.course_id), reason: dto.reason || null },
+      });
+
       return { message: 'Orden rechazada correctamente', orderId };
     } catch (err) {
       await client.query('ROLLBACK');
@@ -276,7 +311,11 @@ export class OrdersService {
       }
 
       const orderRes = await client.query(
-        `SELECT id, user_id, course_id, status FROM orders WHERE id = $1 FOR UPDATE;`,
+        `SELECT o.id, o.user_id, o.course_id, o.status, c.title as course_title
+           FROM orders o
+           LEFT JOIN courses c ON c.id = o.course_id
+          WHERE o.id = $1
+          FOR UPDATE OF o;`,
         [dto.orderId],
       );
 
@@ -300,6 +339,17 @@ export class OrdersService {
       );
 
       await client.query('COMMIT');
+
+      const courseTitle = order.course_title || `Curso #${order.course_id}`;
+      await this.notificationsService?.createNotification({
+        userId: Number(order.user_id),
+        type: 'payment_approved',
+        title: 'Pago aprobado',
+        message: `Tu pago por "${courseTitle}" fue confirmado y tu inscripción ya está activa.`,
+        link: 'my-courses',
+        metadata: { orderId: dto.orderId, enrollmentId, courseId: Number(order.course_id) },
+      });
+
       return {
         status: 'success',
         message: 'Pago procesado e inscripción activada',
@@ -344,6 +394,7 @@ export class OrdersService {
       );
 
       await client.query('COMMIT');
+
       return {
         message: 'Estudiante inscrito manualmente por administrador',
         enrollmentId,

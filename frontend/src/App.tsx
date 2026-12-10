@@ -43,6 +43,7 @@ import CourseCatalogView from './CourseCatalogView';
 import PublicLandingView, { PublicHeader, PublicFooter } from './PublicLandingView';
 import GoogleAuthButton from './GoogleAuthButton';
 import GuidedTour, { hasSeenTour, markTourSeen } from './GuidedTour';
+import NotificationBell, { type NotificationItem } from './NotificationBell';
 import ConfettiCelebration from './ConfettiCelebration';
 import LoadingSkeleton from './LoadingSkeleton';
 import EmptyState from './EmptyState';
@@ -316,6 +317,68 @@ export default function App() {
     setActiveTab('create-course');
     setCreateCourseTrigger((prev) => prev + 1);
     setIsMobileMenuOpen(false);
+  };
+
+  const handleNavigateNotification = (item: NotificationItem) => {
+    if (!currentUser) return;
+    const isStudent = currentUser.role === 'estudiante' || currentUser.role === 'student';
+    const courseSlug = item.metadata?.courseSlug as string | undefined;
+
+    if (item.link === 'my-courses') {
+      loadMyCourses();
+      setActiveTab('my-courses');
+    } else if (item.link === 'my-orders') {
+      loadMyOrders();
+      setActiveTab('my-orders');
+    } else if (item.link === 'my-certificates') {
+      setActiveTab('my-certificates');
+    } else if (item.link === 'teacher-courses') {
+      setActiveTab(isStudent ? 'home' : 'teacher-courses');
+    } else if (item.link === 'grades') {
+      if (isStudent && courseSlug) {
+        enterClassroom(courseSlug);
+      } else if (isStudent) {
+        loadMyCourses();
+        setActiveTab('my-courses');
+      } else {
+        setActiveTab('teacher-courses');
+      }
+    } else if (item.link === 'classroom') {
+      if (isStudent && courseSlug) {
+        enterClassroom(courseSlug);
+      } else if (!isStudent) {
+        setActiveTab('teacher-courses');
+      }
+    }
+  };
+
+  const getHeaderSectionTitle = (): string => {
+    switch (activeTab) {
+      case 'home':
+        return 'Panel Principal';
+      case 'catalog':
+        return 'Catálogo de Cursos';
+      case 'course-detail':
+        return courseDetail?.title || 'Detalle del Curso';
+      case 'my-courses':
+        return 'Mis Cursos';
+      case 'my-certificates':
+        return 'Mis Certificados';
+      case 'my-orders':
+        return 'Mis Pagos y Órdenes';
+      case 'teacher-courses':
+        return 'Gestión Docente';
+      case 'create-course':
+        return 'Crear Nuevo Curso';
+      case 'classroom':
+        return classroomData?.course?.title || 'Aula Virtual';
+      case 'admin':
+        return 'Administración';
+      case 'profile':
+        return 'Mi Perfil';
+      default:
+        return 'EducaSuite 360';
+    }
   };
 
   useEffect(() => {
@@ -1310,27 +1373,62 @@ export default function App() {
 
           {/* Contenedor Principal (con padding izquierdo en Desktop para el Sidebar) */}
           <div className="flex-1 flex flex-col min-w-0 md:pl-64">
-            {/* Barra superior móvil con menú hamburguesa */}
-            <header className="md:hidden sticky top-0 z-30 bg-[#2B2D33] border-b border-[#363940] px-4 py-3 flex items-center justify-between">
-              <div className="flex items-center gap-3">
+            {/* Barra superior unificada (móvil + escritorio) con campana de notificaciones */}
+            <header className="sticky top-0 z-30 bg-[#2B2D33] md:bg-white/95 md:backdrop-blur-md border-b border-[#363940] md:border-[#E4E6EA] px-4 md:px-8 py-3 flex items-center justify-between gap-4">
+              {/* Izquierda móvil */}
+              <div className="flex md:hidden items-center gap-3 min-w-0">
                 <button
                   data-tour="mobile-menu-btn"
                   onClick={() => setIsMobileMenuOpen(true)}
-                  className="p-2 rounded-xl bg-[#363940] text-white hover:bg-[#40444B] transition cursor-pointer"
+                  className="p-2 rounded-xl bg-[#363940] text-white hover:bg-[#40444B] transition cursor-pointer shrink-0"
                   aria-label="Abrir menú"
                 >
                   <Menu className="w-5 h-5" />
                 </button>
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-xl bg-[#F2412C] flex items-center justify-center text-white">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-[#F2412C] flex items-center justify-center text-white shrink-0">
                     <GraduationCap className="w-4 h-4" />
                   </div>
-                  <span className="font-black text-white text-base">EducaSuite 360</span>
+                  <span className="font-black text-white text-base truncate">EducaSuite 360</span>
                 </div>
               </div>
 
-              <div className="w-8 h-8 rounded-xl bg-[#363940] flex items-center justify-center text-white font-bold text-xs border border-white/10">
-                {currentUser.fullName ? currentUser.fullName.charAt(0).toUpperCase() : 'U'}
+              {/* Izquierda escritorio */}
+              <div className="hidden md:flex items-center gap-3 min-w-0">
+                <h2 className="text-sm font-black text-[#2B2D33] truncate">
+                  {getHeaderSectionTitle()}
+                </h2>
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[#F4F5F7] text-[#555861] border border-[#E4E6EA] shrink-0">
+                  {currentUser.role === 'superadmin' || currentUser.role === 'admin'
+                    ? 'Administrador'
+                    : currentUser.role === 'docente' || currentUser.role === 'teacher'
+                      ? 'Docente'
+                      : 'Estudiante'}
+                </span>
+              </div>
+
+              {/* Derecha: Campana de notificaciones y acceso al perfil */}
+              <div className="flex items-center gap-2.5 shrink-0">
+                <NotificationBell
+                  currentUser={currentUser}
+                  variant="adaptive"
+                  onNavigateNotification={handleNavigateNotification}
+                  showToast={showToast}
+                />
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('profile')}
+                  title="Mi Perfil"
+                  className="flex items-center gap-2.5 pl-1.5 pr-1.5 md:pr-3 py-1 rounded-xl bg-[#363940] md:bg-[#F4F5F7] hover:bg-[#40444B] md:hover:bg-[#E4E6EA] border border-white/10 md:border-[#D1D5DB]/80 transition cursor-pointer"
+                >
+                  <div className="w-7 h-7 rounded-lg bg-[#F2412C] flex items-center justify-center text-white font-black text-xs shrink-0">
+                    {currentUser.fullName ? currentUser.fullName.charAt(0).toUpperCase() : 'U'}
+                  </div>
+                  <span className="hidden md:inline text-xs font-bold text-[#2B2D33] max-w-[140px] truncate">
+                    {currentUser.fullName || currentUser.email}
+                  </span>
+                </button>
               </div>
             </header>
 

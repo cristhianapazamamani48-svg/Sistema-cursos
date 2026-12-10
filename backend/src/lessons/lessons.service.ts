@@ -1,6 +1,7 @@
 import {
   Injectable,
   Inject,
+  Optional,
   NotFoundException,
   BadRequestException,
   ForbiddenException,
@@ -14,6 +15,7 @@ import { modules } from '../database/schema/courses.schema';
 import { enrollments } from '../database/schema/enrollments.schema';
 import { auditLogs } from '../database/schema/audit-logs.schema';
 import { User } from '../database/schema/users.schema';
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   CreateLessonDto,
   UpdateLessonDto,
@@ -27,6 +29,7 @@ export class LessonsService {
   constructor(
     @Inject(PG_POOL) private readonly pool: Pool,
     @Inject(DRIZZLE_DB) private readonly db: DrizzleDb,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
 
   /**
@@ -194,6 +197,22 @@ export class LessonsService {
         .update(lessons)
         .set({ status: 'archived', updatedAt: now })
         .where(and(eq(lessons.videoId, videoId), eq(lessons.status, 'published')));
+    }
+
+    if (video.uploadedBy) {
+      const approved = dto.status === 'approved';
+      const reasonSuffix =
+        !approved && dto.rejectionReason?.trim() ? ` Motivo: ${dto.rejectionReason.trim()}` : '';
+      await this.notificationsService?.createNotification({
+        userId: Number(video.uploadedBy),
+        type: approved ? 'video_approved' : 'video_rejected',
+        title: approved ? 'Video aprobado' : 'Video rechazado',
+        message: approved
+          ? `Tu video "${video.title}" fue aprobado y ya puede publicarse en tus lecciones.`
+          : `Tu video "${video.title}" fue rechazado.${reasonSuffix}`,
+        link: 'teacher-courses',
+        metadata: { videoId, status: dto.status, reason: dto.rejectionReason || null },
+      });
     }
 
     return updatedVideo;

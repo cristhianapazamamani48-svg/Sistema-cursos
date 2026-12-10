@@ -1,6 +1,7 @@
 import {
   Injectable,
   Inject,
+  Optional,
   NotFoundException,
   ForbiddenException,
   BadRequestException,
@@ -8,6 +9,7 @@ import {
 import { Pool } from 'pg';
 import { PG_POOL, DRIZZLE_DB, DrizzleDb } from '../database/database.provider';
 import { User } from '../database/schema/users.schema';
+import { NotificationsService } from '../notifications/notifications.service';
 import * as crypto from 'crypto';
 
 @Injectable()
@@ -15,6 +17,7 @@ export class CertificatesService {
   constructor(
     @Inject(PG_POOL) private readonly pool: Pool,
     @Inject(DRIZZLE_DB) private readonly db: DrizzleDb,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
 
   /**
@@ -141,6 +144,20 @@ export class CertificatesService {
         JSON.stringify({ code: certificate.code, enrollmentId, courseTitle }),
       ],
     ).catch(() => {});
+
+    await this.notificationsService?.createNotification({
+      userId: Number(enr.user_id),
+      type: 'certificate_issued',
+      title: 'Certificado emitido',
+      message: `Se emitió tu certificado del curso "${courseTitle}" (Código: ${certificate.code}).`,
+      link: 'my-certificates',
+      metadata: {
+        certificateId: certificate.id,
+        code: certificate.code,
+        enrollmentId,
+        courseSlug: enr.course_slug,
+      },
+    });
 
     return {
       ...certificate,

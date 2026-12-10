@@ -1,6 +1,7 @@
 import {
   Injectable,
   Inject,
+  Optional,
   NotFoundException,
   ForbiddenException,
   BadRequestException,
@@ -10,6 +11,7 @@ import { PG_POOL, DRIZZLE_DB, DrizzleDb } from '../database/database.provider';
 import { User } from '../database/schema/users.schema';
 import { courses, modules, courseDocentes } from '../database/schema/courses.schema';
 import { lessons, resources } from '../database/schema/lessons.schema';
+import { NotificationsService } from '../notifications/notifications.service';
 import { eq, and, isNull } from 'drizzle-orm';
 
 @Injectable()
@@ -17,6 +19,7 @@ export class UnitsService {
   constructor(
     @Inject(PG_POOL) private readonly pool: Pool,
     @Inject(DRIZZLE_DB) private readonly db: DrizzleDb,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
 
   // =========================================================================
@@ -241,9 +244,81 @@ export class UnitsService {
     );
 
     const newMsg = insertRes.rows[0];
+    const authorName = user.fullName || user.email.split('@')[0];
+
+    // Notificar respuestas en el foro (autor del mensaje padre, participantes previos y docente del curso)
+    try {
+      const contextRes = await this.pool.query(
+        `SELECT l.title as lesson_title, c.id as course_id, c.title as course_title,
+                c.slug as course_slug, c.created_by as course_owner_id
+           FROM lessons l
+           JOIN modules m ON m.id = l.module_id
+           JOIN courses c ON c.id = m.course_id
+          WHERE l.id = $1
+          LIMIT 1;`,
+        [lessonId],
+      );
+
+      const ctx = contextRes.rows[0];
+      const recipientIds = new Set<number>();
+
+      if (dto.parentId) {
+        const parentRes = await this.pool.query(
+          `SELECT user_id FROM forum_messages WHERE id = $1 AND forum_id = $2 LIMIT 1;`,
+          [dto.parentId, forumData.id],
+        );
+        if (parentRes.rows[0]?.user_id) {
+          recipientIds.add(Number(parentRes.rows[0].user_id));
+        }
+      } else {
+        // En foros planos, notificar a participantes previos del hilo y docentes del curso
+        const participantsRes = await this.pool.query(
+          `SELECT DISTINCT user_id FROM forum_messages WHERE forum_id = $1 AND user_id <> $2 LIMIT 30;`,
+          [forumData.id, user.id],
+        );
+        for (const r of participantsRes.rows) {
+          recipientIds.add(Number(r.user_id));
+        }
+      }
+
+      if (ctx?.course_id) {
+        if (ctx.course_owner_id) {
+          recipientIds.add(Number(ctx.course_owner_id));
+        }
+        const docentesRes = await this.pool.query(
+          `SELECT user_id FROM course_docentes WHERE course_id = $1;`,
+          [ctx.course_id],
+        );
+        for (const d of docentesRes.rows) {
+          recipientIds.add(Number(d.user_id));
+        }
+      }
+
+      recipientIds.delete(Number(user.id));
+
+      if (recipientIds.size > 0) {
+        const lessonTitle = ctx?.lesson_title || 'la unidad';
+        const courseTitle = ctx?.course_title || 'tu curso';
+        await this.notificationsService?.createNotificationsForUsers(Array.from(recipientIds), {
+          type: 'forum_reply',
+          title: 'Nueva respuesta en el foro',
+          message: `${authorName} publicó una respuesta en "${lessonTitle}" (${courseTitle}).`,
+          link: 'classroom',
+          metadata: {
+            courseSlug: ctx?.course_slug || null,
+            lessonId,
+            forumId: forumData.id,
+            messageId: newMsg.id,
+          },
+        });
+      }
+    } catch {
+      // No interrumpir publicación en foro si falla la notificación
+    }
+
     return {
       ...newMsg,
-      authorName: user.fullName || user.email.split('@')[0],
+      authorName,
       authorRole: user.role,
       authorEmail: user.email,
     };
@@ -885,9 +960,13 @@ export class UnitsService {
     user: User,
   ) {
     const subRes = await this.pool.query(
-      `SELECT s.id, s.activity_id, a.lesson_id, s.user_id
+      `SELECT s.id, s.activity_id, a.lesson_id, a.title as activity_title,
+              s.user_id, c.title as course_title, c.slug as course_slug
        FROM activity_submissions s
        JOIN unit_activities a ON a.id = s.activity_id
+       JOIN lessons l ON l.id = a.lesson_id
+       JOIN modules m ON m.id = l.module_id
+       JOIN courses c ON c.id = m.course_id
        WHERE s.id = $1;`,
       [submissionId],
     );
@@ -915,10 +994,29 @@ export class UnitsService {
       [dto.grade, dto.feedback || null, submissionId],
     );
 
-    return {
+    const graded = {
       ...updateRes.rows[0],
       grade: Number(updateRes.rows[0].grade),
     };
+
+    const activityTitle = sub.activity_title || 'Actividad';
+    const courseTitle = sub.course_title || 'tu curso';
+    await this.notificationsService?.createNotification({
+      userId: Number(sub.user_id),
+      type: 'grade_published',
+      title: 'Nueva calificación publicada',
+      message: `Obtuviste ${graded.grade}/100 en "${activityTitle}" (${courseTitle}).`,
+      link: 'grades',
+      metadata: {
+        submissionId,
+        activityId: sub.activity_id,
+        lessonId: sub.lesson_id,
+        courseSlug: sub.course_slug || null,
+        grade: graded.grade,
+      },
+    });
+
+    return graded;
   }
 
   /**

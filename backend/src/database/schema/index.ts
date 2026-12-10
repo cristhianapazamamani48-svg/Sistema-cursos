@@ -8,3 +8,4 @@ export * from './lesson-progress.schema';
 export * from './audit-logs.schema';
 export * from './certificates.schema';
 export * from './units-pedagogical.schema';
+export * from './notifications.schema';
