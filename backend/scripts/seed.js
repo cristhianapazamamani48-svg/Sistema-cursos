@@ -13,7 +13,7 @@ async function main() {
   try {
     console.log('[seed] Iniciando configuración de usuarios y datos...');
 
-    const passwordHash = await bcrypt.hash('12345678', 10);
+    const passwordHash = await bcrypt.hash('12345678', 12);
 
     // 1. Crear o actualizar los 3 usuarios solicitados
     const users = [
@@ -32,7 +32,8 @@ async function main() {
          SET password_hash = EXCLUDED.password_hash,
              full_name = EXCLUDED.full_name,
              role = EXCLUDED.role,
-             is_active = true
+             is_active = true,
+             email_verified_at = COALESCE(users.email_verified_at, now())
          RETURNING id;`,
         [u.email, passwordHash, u.name, u.role],
       );
@@ -216,7 +217,7 @@ async function main() {
       `INSERT INTO enrollments (user_id, course_id, enrolled_by, status)
        VALUES ($1, $2, $3, 'active')
        ON CONFLICT (user_id, course_id) DO UPDATE
-       SET status = 'active', enrolled_by = EXCLUDED.enrolled_by
+       SET updated_at = now()
        RETURNING id;`,
       [estudianteId, freeCourseId, adminId],
     );
