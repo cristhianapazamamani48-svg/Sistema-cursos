@@ -325,7 +325,7 @@ export default function Sidebar({
       </div>
 
       {/* 2. MENÚ DE NAVEGACIÓN */}
-      <div className="flex-1 py-6 px-3.5 space-y-1.5 overflow-y-auto">
+      <div data-tour="sidebar-nav" className="flex-1 py-6 px-3.5 space-y-1.5 overflow-y-auto">
         <div className="px-3 pb-2 text-[10px] font-extrabold uppercase tracking-wider text-[#9EA3AC]/70">
           Navegación
         </div>
@@ -336,16 +336,14 @@ export default function Sidebar({
             <button
               key={item.id}
               onClick={item.onClick}
-              className={`w-full flex items-center gap-3.5 px-3.5 py-3 rounded-2xl text-xs font-bold transition duration-150 cursor-pointer text-left ${
-                item.isActive
+              className={`w-full flex items-center gap-3.5 px-3.5 py-3 rounded-2xl text-xs font-bold transition duration-150 cursor-pointer text-left ${item.isActive
                   ? 'bg-[#F2412C] text-white shadow-md shadow-[#F2412C]/20'
                   : 'text-[#E4E6EA]/80 hover:text-white hover:bg-[#363940]'
-              }`}
+                }`}
             >
               <Icon
-                className={`w-4 h-4 shrink-0 ${
-                  item.isActive ? 'text-white stroke-[2.5]' : 'text-[#9EA3AC]'
-                }`}
+                className={`w-4 h-4 shrink-0 ${item.isActive ? 'text-white stroke-[2.5]' : 'text-[#9EA3AC]'
+                  }`}
               />
               <span className="truncate">{item.label}</span>
             </button>
@@ -369,17 +367,16 @@ export default function Sidebar({
 
         {/* Mi Perfil — visible para todos los roles autenticados */}
         {currentUser && (
-          <div className="pt-2 border-t border-[#363940]/50 mt-2">
+          <div data-tour="sidebar-profile" className="pt-2 border-t border-[#363940]/50 mt-2">
             <button
               onClick={() => {
                 onNavigate('profile');
                 onCloseMobile();
               }}
-              className={`w-full flex items-center gap-3.5 px-3.5 py-2.5 rounded-2xl text-xs font-bold transition cursor-pointer text-left ${
-                activeTab === 'profile'
+              className={`w-full flex items-center gap-3.5 px-3.5 py-2.5 rounded-2xl text-xs font-bold transition cursor-pointer text-left ${activeTab === 'profile'
                   ? 'bg-[#F2412C] text-white shadow-md shadow-[#F2412C]/20'
                   : 'text-[#E4E6EA]/80 hover:text-white hover:bg-[#363940]'
-              }`}
+                }`}
             >
               <UserCircle
                 className={`w-4 h-4 shrink-0 ${activeTab === 'profile' ? 'text-white stroke-[2.5]' : 'text-[#9EA3AC]'}`}

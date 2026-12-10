@@ -18,6 +18,7 @@ import {
   Loader2,
   AlertCircle,
   RotateCcw,
+  Compass,
 } from 'lucide-react';
 import { api } from './api';
 import LoadingSkeleton from './LoadingSkeleton';
@@ -58,9 +59,10 @@ const ROLE_COLORS: Record<string, string> = {
 interface Props {
   showToast: (type: 'success' | 'error' | 'info', text: string) => void;
   onProfileUpdated: () => void;
+  onStartTour?: () => void;
 }
 
-export default function UserProfileView({ showToast, onProfileUpdated }: Props) {
+export default function UserProfileView({ showToast, onProfileUpdated, onStartTour }: Props) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -232,6 +234,20 @@ export default function UserProfileView({ showToast, onProfileUpdated }: Props) 
             Miembro desde {formatDate(profile.createdAt)}
           </p>
         </div>
+
+        {/* Botón para repetir el recorrido guiado */}
+        {onStartTour && (
+          <div className="shrink-0">
+            <button
+              type="button"
+              onClick={onStartTour}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#F8F9FA] hover:bg-[#F2412C] hover:text-white text-[#2B2D33] text-xs font-black border border-[#D1D5DB] hover:border-[#F2412C] transition cursor-pointer shadow-xs"
+            >
+              <Compass className="w-4 h-4 text-[#F2412C] group-hover:text-white" />
+              <span>Ver guía</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* ---- TABS ---- */}

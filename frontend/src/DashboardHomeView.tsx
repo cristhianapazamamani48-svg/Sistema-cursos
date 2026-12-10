@@ -99,7 +99,10 @@ export default function DashboardHomeView({
     return (
       <div className="space-y-8 animate-fade-in pb-12">
         {/* Cabecera de Bienvenida */}
-        <div className="bg-gradient-to-r from-[#2B2D33] via-[#363940] to-[#2B2D33] rounded-3xl p-6 sm:p-8 text-white relative overflow-hidden shadow-lg">
+        <div
+          data-tour="student-home-hero"
+          className="bg-gradient-to-r from-[#2B2D33] via-[#363940] to-[#2B2D33] rounded-3xl p-6 sm:p-8 text-white relative overflow-hidden shadow-lg"
+        >
           <div className="absolute right-0 top-0 bottom-0 w-1/3 bg-radial from-[#F2412C]/20 to-transparent pointer-events-none" />
           <div className="relative z-10 max-w-xl space-y-2">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider bg-[#F2412C] text-white">
@@ -115,6 +118,7 @@ export default function DashboardHomeView({
         </div>
 
         {/* Tarjeta: "Continuar donde lo dejé" */}
+        <div data-tour="student-primary-action">
         {resume ? (
           <div className="bg-white border border-[#D1D5DB] rounded-3xl p-6 sm:p-7 shadow-xs relative overflow-hidden">
             <div className="flex items-center justify-between mb-4">
@@ -202,8 +206,9 @@ export default function DashboardHomeView({
             }}
           />
         )}
+        </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        <div data-tour="student-progress-panel" className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* Columna Izquierda: Progreso de Cursos (8 cols) */}
           <div className="lg:col-span-8 space-y-4">
             <div className="flex items-center justify-between">
@@ -384,6 +389,7 @@ export default function DashboardHomeView({
             </p>
           </div>
           <button
+            data-tour="teacher-primary-action"
             onClick={() => onNavigate('create-course')}
             className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#F2412C] hover:bg-[#d93520] text-white text-xs font-black rounded-xl shadow-md shadow-[#F2412C]/20 transition cursor-pointer self-start sm:self-auto"
           >
@@ -393,7 +399,7 @@ export default function DashboardHomeView({
         </div>
 
         {/* 4 KPIs Clave */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div data-tour="teacher-kpis" className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-white border border-[#D1D5DB] rounded-3xl p-5 shadow-xs space-y-1">
             <span className="text-[11px] font-bold text-[#555861] uppercase tracking-wider">Cursos Creados</span>
             <p className="text-2xl sm:text-3xl font-black text-[#2B2D33]">{stats.totalCourses}</p>
@@ -421,7 +427,7 @@ export default function DashboardHomeView({
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* Entregas por Calificar (7 cols) */}
-          <div className="lg:col-span-7 space-y-4">
+          <div data-tour="teacher-pending-grading" className="lg:col-span-7 space-y-4">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-black text-[#2B2D33] flex items-center gap-2">
@@ -570,7 +576,7 @@ export default function DashboardHomeView({
             Métricas clave de ventas, inscripciones semanales y cursos más demandados
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div data-tour="admin-primary-action" className="flex items-center gap-2">
           <button
             onClick={() => onNavigate('admin', 'orders')}
             className="inline-flex items-center gap-2 px-4 py-2.5 bg-white border border-[#D1D5DB] hover:bg-slate-50 text-[#2B2D33] text-xs font-bold rounded-xl transition cursor-pointer shadow-xs"
@@ -589,7 +595,7 @@ export default function DashboardHomeView({
       </div>
 
       {/* 3 KPIs Principales */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+      <div data-tour="admin-kpis" className="grid grid-cols-1 sm:grid-cols-3 gap-5">
         {/* Pagos Pendientes */}
         <div
           onClick={() => onNavigate('admin', 'orders')}
@@ -644,7 +650,7 @@ export default function DashboardHomeView({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <div data-tour="admin-analytics" className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Gráfico de Barras SVG: Inscripciones por Semana (7 cols) */}
         <div className="lg:col-span-7 bg-white border border-[#D1D5DB] rounded-3xl p-6 shadow-xs space-y-4">
           <div className="flex items-center justify-between">

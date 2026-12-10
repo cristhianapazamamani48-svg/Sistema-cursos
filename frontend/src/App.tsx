@@ -42,6 +42,7 @@ import DashboardHomeView from './DashboardHomeView';
 import CourseCatalogView from './CourseCatalogView';
 import PublicLandingView, { PublicHeader, PublicFooter } from './PublicLandingView';
 import GoogleAuthButton from './GoogleAuthButton';
+import GuidedTour, { hasSeenTour, markTourSeen } from './GuidedTour';
 import ConfettiCelebration from './ConfettiCelebration';
 import LoadingSkeleton from './LoadingSkeleton';
 import EmptyState from './EmptyState';
@@ -201,6 +202,9 @@ export default function App() {
   const [isFullScreenLogin, setIsFullScreenLogin] = useState(false);
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
 
+  // Recorrido guiado por rol (Tarea 4)
+  const [isTourOpen, setIsTourOpen] = useState(false);
+
   // Certificados oficiales y validación pública
   const [selectedCertificateEnrollmentId, setSelectedCertificateEnrollmentId] = useState<number | null>(null);
   const [selectedInitialCertificate, setSelectedInitialCertificate] = useState<import('./CertificateModal').CertificateData | null>(null);
@@ -323,8 +327,22 @@ export default function App() {
     if (currentUser) {
       loadMyCourses();
       loadMyOrders();
+    } else {
+      setIsTourOpen(false);
     }
   }, [currentUser]);
+
+  // Mostrar el recorrido guiado la primera vez que entra cada usuario/rol a su pantalla de inicio
+  useEffect(() => {
+    if (currentUser && activeTab === 'home' && !isFullScreenLogin) {
+      if (!hasSeenTour(currentUser.id, currentUser.role)) {
+        const timer = window.setTimeout(() => {
+          setIsTourOpen(true);
+        }, 450);
+        return () => window.clearTimeout(timer);
+      }
+    }
+  }, [currentUser, activeTab, isFullScreenLogin]);
 
   // Mensaje flotante automático
   const showToast = (type: 'success' | 'error' | 'info', text: string) => {
@@ -1296,6 +1314,7 @@ export default function App() {
             <header className="md:hidden sticky top-0 z-30 bg-[#2B2D33] border-b border-[#363940] px-4 py-3 flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <button
+                  data-tour="mobile-menu-btn"
                   onClick={() => setIsMobileMenuOpen(true)}
                   className="p-2 rounded-xl bg-[#363940] text-white hover:bg-[#40444B] transition cursor-pointer"
                   aria-label="Abrir menú"
@@ -1374,6 +1393,10 @@ export default function App() {
           <UserProfileView
             showToast={showToast}
             onProfileUpdated={checkAuth}
+            onStartTour={() => {
+              setActiveTab('home');
+              window.setTimeout(() => setIsTourOpen(true), 320);
+            }}
           />
         )}
 
@@ -2176,6 +2199,23 @@ export default function App() {
           loadCourseDetail(slug);
         }}
       />
+
+      {/* Recorrido Guiado por Rol (Estudiante / Docente / Admin) */}
+      {currentUser && (
+        <GuidedTour
+          isOpen={isTourOpen}
+          role={currentUser.role}
+          onComplete={() => {
+            markTourSeen(currentUser.id, currentUser.role);
+            setIsTourOpen(false);
+            showToast('success', '¡Recorrido completado! Puedes repetirlo cuando quieras desde Mi Perfil.');
+          }}
+          onSkip={() => {
+            markTourSeen(currentUser.id, currentUser.role);
+            setIsTourOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 }
