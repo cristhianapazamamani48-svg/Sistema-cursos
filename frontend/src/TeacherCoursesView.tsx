@@ -21,6 +21,9 @@ import CourseFormWizard from './CourseFormWizard';
 import CurriculumBuilder from './CurriculumBuilder';
 import PublishChecklistModal from './PublishChecklistModal';
 import TeacherGradebookView from './TeacherGradebookView';
+import LoadingSkeleton from './LoadingSkeleton';
+import EmptyState from './EmptyState';
+import ErrorState from './ErrorState';
 
 export interface ManagedCourse {
   id: number;
@@ -62,6 +65,7 @@ export default function TeacherCoursesView({
 }: TeacherCoursesViewProps) {
   const [courses, setCourses] = useState<ManagedCourse[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'published' | 'draft' | 'archived'>('all');
 
@@ -105,16 +109,21 @@ export default function TeacherCoursesView({
 
   const loadCourses = async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await api('/api/courses/teacher/my-courses');
       if (res.ok) {
         const data = await res.json();
         setCourses(data);
       } else {
-        showToast('error', 'No se pudieron cargar tus cursos');
+        const msg = 'No se pudieron cargar tus cursos';
+        setError(msg);
+        showToast('error', msg);
       }
     } catch (err) {
       console.error(err);
+      const msg = 'Error al conectar con el servidor para cargar tus cursos.';
+      setError(msg);
       showToast('error', 'Error al conectar con el servidor');
     } finally {
       setLoading(false);
@@ -321,59 +330,45 @@ export default function TeacherCoursesView({
         </div>
       </div>
 
-      {/* Spinner de Carga */}
+      {/* Skeleton de Carga / Error / Estado Vacío */}
       {loading ? (
-        <div className="py-24 flex flex-col items-center justify-center space-y-3">
-          <Loader2 className="w-8 h-8 text-[#F2412C] animate-spin" />
-          <p className="text-xs text-[#555861] font-medium">Cargando tus cursos...</p>
-        </div>
+        <LoadingSkeleton variant="cards" count={3} />
+      ) : error ? (
+        <ErrorState
+          title="No se pudieron cargar tus cursos"
+          message={error}
+          onRetry={loadCourses}
+        />
       ) : filteredCourses.length === 0 ? (
-        /* ESTADO VACÍO CON ILUSTRACIÓN Y MENSAJE */
-        <div className="bg-white border border-[#D1D5DB] rounded-3xl p-8 sm:p-14 text-center max-w-2xl mx-auto shadow-sm relative overflow-hidden">
-          <div className="relative mx-auto w-32 h-32 mb-6 flex items-center justify-center">
-            <div className="w-24 h-24 rounded-3xl bg-[#E4E6EA] border border-[#D1D5DB] flex items-center justify-center text-[#2B2D33]">
-              <BookOpen className="w-12 h-12 text-[#2B2D33]/70" />
-            </div>
-          </div>
-
-          {searchQuery || statusFilter !== 'all' ? (
-            <div className="space-y-3">
-              <h3 className="text-lg font-bold text-[#2B2D33]">No se encontraron cursos coincidentes</h3>
-              <p className="text-xs text-[#555861] max-w-md mx-auto">
-                No hay cursos que coincidan con tus términos de búsqueda o filtros seleccionados.
-              </p>
-              <div className="pt-2">
-                <button
-                  onClick={() => {
+        <EmptyState
+          icon={<BookOpen className="w-8 h-8" />}
+          title={
+            searchQuery || statusFilter !== 'all'
+              ? 'No se encontraron cursos coincidentes'
+              : 'Aún no tienes cursos en tu catálogo'
+          }
+          description={
+            searchQuery || statusFilter !== 'all'
+              ? 'No hay cursos que coincidan con tus términos de búsqueda o filtros seleccionados.'
+              : 'Comienza creando tu primer curso con nuestro asistente en 3 pasos (Información, Precio y Portada). Podrás guardarlo como borrador y organizar módulos cuando gustes.'
+          }
+          action={
+            searchQuery || statusFilter !== 'all'
+              ? {
+                  label: 'Restablecer filtros',
+                  variant: 'secondary',
+                  onClick: () => {
                     setSearchQuery('');
                     setStatusFilter('all');
-                  }}
-                  className="px-4 py-2 rounded-xl bg-[#2B2D33] hover:bg-[#3B3E46] text-xs font-bold text-white transition cursor-pointer"
-                >
-                  Restablecer filtros
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              <h3 className="text-xl sm:text-2xl font-black text-[#2B2D33]">
-                Aún no tienes cursos en tu catálogo
-              </h3>
-              <p className="text-xs sm:text-sm text-[#555861] max-w-md mx-auto leading-relaxed">
-                Comienza creando tu primer curso con nuestro formulario en 3 pasos (Información, Precio y Portada). Podrás guardarlo como borrador y organizar módulos cuando gustes.
-              </p>
-              <div className="pt-4">
-                <button
-                  onClick={handleOpenNewCourse}
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-[#F2412C] hover:bg-[#D93522] text-white text-xs sm:text-sm font-bold shadow-lg shadow-[#F2412C]/25 hover:scale-105 transition cursor-pointer"
-                >
-                  <Plus className="w-4 h-4 stroke-[2.5]" />
-                  <span>+ Crear mi primer curso</span>
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
+                  },
+                }
+              : {
+                  label: '+ Crear mi primer curso',
+                  icon: <Plus className="w-4 h-4 stroke-[2.5]" />,
+                  onClick: handleOpenNewCourse,
+                }
+          }
+        />
       ) : (
         /* GRILLA DE TARJETAS DE CURSOS (FONDO BLANCO, DETALLES GRAFITO/ROJO) */
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">

@@ -25,6 +25,9 @@ import { api } from './api';
 import type { ManagedCourse } from './TeacherCoursesView';
 import PublishChecklistModal from './PublishChecklistModal';
 import UnitPedagogicalEditor from './UnitPedagogicalEditor';
+import LoadingSkeleton from './LoadingSkeleton';
+import EmptyState from './EmptyState';
+import ErrorState from './ErrorState';
 
 export interface LessonItem {
   id: number;
@@ -100,6 +103,7 @@ export default function CurriculumBuilder({
   const [modules, setModules] = useState<ModuleItem[]>([]);
   const [availableVideos, setAvailableVideos] = useState<VideoOption[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [isPublishModalOpen, setIsPublishModalOpen] = useState(false);
   const [savingAction, setSavingAction] = useState(false);
 
@@ -144,16 +148,21 @@ export default function CurriculumBuilder({
   // Cargar temario completo desde el backend
   const loadCurriculum = async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await api(`/api/courses/${course.id}/curriculum`);
       if (res.ok) {
         const data = await res.json();
         setModules(data.modules || []);
       } else {
-        showToast('error', 'No se pudo cargar el temario del curso');
+        const msg = 'No se pudo cargar el temario del curso';
+        setError(msg);
+        showToast('error', msg);
       }
     } catch (err) {
       console.error(err);
+      const msg = 'Error al conectar con el servidor para cargar el temario.';
+      setError(msg);
       showToast('error', 'Error al conectar con el servidor');
     } finally {
       setLoading(false);
@@ -599,30 +608,25 @@ export default function CurriculumBuilder({
           </div>
 
           {loading ? (
-            <div className="p-12 text-center bg-white border border-[#D1D5DB] rounded-3xl shadow-xs space-y-3">
-              <Loader2 className="w-8 h-8 text-[#F2412C] animate-spin mx-auto" />
-              <p className="text-xs text-[#555861] font-medium">Cargando temario...</p>
-            </div>
+            <LoadingSkeleton variant="list" count={3} />
+          ) : error ? (
+            <ErrorState
+              title="Error al cargar el temario"
+              message={error}
+              onRetry={loadCurriculum}
+            />
           ) : modules.length === 0 ? (
-            /* Estado vacío si no hay módulos */
-            <div className="p-10 text-center bg-[#2B2D33]/60 border border-[#363940] rounded-3xl space-y-4">
-              <div className="w-12 h-12 rounded-2xl bg-[#F2412C]/10 border border-[#F2412C]/20 text-[#F2412C] flex items-center justify-center mx-auto">
-                <Layers className="w-6 h-6" />
-              </div>
-              <div>
-                <h3 className="text-sm font-bold text-white">No hay módulos en este curso</h3>
-                <p className="text-xs text-[#555861] mt-1 max-w-sm mx-auto">
-                  Estructura tu curso dividiéndolo en módulos temáticos. Luego podrás añadir lecciones en video a cada uno.
-                </p>
-              </div>
-              <button
-                onClick={handleStartNewModule}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#F2412C] hover:bg-[#F5543F] text-white text-xs font-bold transition cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Crear Primer Módulo</span>
-              </button>
-            </div>
+            <EmptyState
+              icon={<Layers className="w-7 h-7" />}
+              tone="accent"
+              title="No hay módulos en este curso"
+              description="Estructura tu curso dividiéndolo en módulos temáticos. Luego podrás añadir lecciones, videos y actividades a cada uno."
+              action={{
+                label: 'Crear Primer Módulo',
+                icon: <Plus className="w-4 h-4" />,
+                onClick: handleStartNewModule,
+              }}
+            />
           ) : (
             /* LISTA DE MÓDULOS */
             <div className="space-y-4">

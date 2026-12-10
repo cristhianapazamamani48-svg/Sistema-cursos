@@ -19,6 +19,9 @@ import {
 } from 'lucide-react';
 import { api } from './api';
 import type { CertificateData } from './CertificateModal';
+import LoadingSkeleton from './LoadingSkeleton';
+import EmptyState from './EmptyState';
+import ErrorState from './ErrorState';
 
 // ── Certificado Demo del Estudiante (siempre visible) ──────────────────────
 const DEMO_CERT = {
@@ -224,6 +227,7 @@ export default function StudentCertificatesView({
   const [certificates, setCertificates] = useState<CertificateData[]>([]);
   const [claimableCourses, setClaimableCourses] = useState<ClaimableCourse[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [claimingEnrollmentId, setClaimingEnrollmentId] = useState<number | null>(null);
@@ -234,6 +238,7 @@ export default function StudentCertificatesView({
 
   const loadCertificates = async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await api('/api/certificates/my');
       if (res.ok) {
@@ -246,10 +251,14 @@ export default function StudentCertificatesView({
           setClaimableCourses(data.claimable || []);
         }
       } else {
-        showToast('error', 'No se pudieron cargar tus certificados');
+        const msg = 'No se pudieron cargar tus certificados';
+        setError(msg);
+        showToast('error', msg);
       }
     } catch (err) {
       console.error(err);
+      const msg = 'No pudimos conectar con el servidor para consultar tus certificados.';
+      setError(msg);
       showToast('error', 'Error al conectar con el servidor');
     } finally {
       setLoading(false);
@@ -459,29 +468,42 @@ export default function StudentCertificatesView({
         </div>
 
         {loading ? (
-          <div className="bg-white border border-[#D1D5DB] rounded-3xl p-16 text-center text-xs text-[#555861] flex items-center justify-center gap-2 shadow-xs">
-            <Loader2 className="w-5 h-5 animate-spin text-[#F2412C]" />
-            <span>Cargando certificados...</span>
-          </div>
+          <LoadingSkeleton variant="cards" count={2} className="lg:grid-cols-2" />
+        ) : error ? (
+          <ErrorState
+            title="No se pudieron cargar tus certificados"
+            message={error}
+            onRetry={loadCertificates}
+          />
         ) : filteredCerts.length === 0 ? (
-          <div className="bg-white border border-[#D1D5DB] rounded-3xl p-14 text-center space-y-4 max-w-lg mx-auto shadow-xs">
-            <div className="w-16 h-16 rounded-2xl bg-amber-50 flex items-center justify-center mx-auto text-amber-600">
-              <Award className="w-8 h-8" />
-            </div>
-            <div className="space-y-1">
-              <h3 className="text-lg font-bold text-[#2B2D33]">Aún no tienes certificados emitidos</h3>
-              <p className="text-xs text-[#555861] leading-relaxed max-w-sm mx-auto">
-                Al completar el 100% de las lecciones y horas lectivas de tus cursos inscritos, podrás descargar tus diplomas oficiales aquí.
-              </p>
-            </div>
-            <button
-              onClick={onNavigateToCourses}
-              className="inline-flex items-center gap-2 bg-[#F2412C] hover:bg-[#D93522] text-white text-xs font-bold py-2.5 px-6 rounded-xl transition shadow-md shadow-[#F2412C]/20 cursor-pointer"
-            >
-              <BookOpen className="w-4 h-4" />
-              <span>Ir a Mis Cursos</span>
-            </button>
-          </div>
+          <EmptyState
+            icon={<Award className="w-8 h-8" />}
+            tone="amber"
+            title={
+              searchQuery
+                ? 'No se encontraron certificados con esa búsqueda'
+                : 'Aún no tienes certificados emitidos'
+            }
+            description={
+              searchQuery
+                ? `No hay diplomas que coincidan con "${searchQuery}".`
+                : 'Al completar el 100% de las lecciones y horas lectivas de tus cursos inscritos, podrás descargar tus diplomas oficiales aquí.'
+            }
+            action={
+              searchQuery
+                ? {
+                    label: 'Limpiar búsqueda',
+                    icon: <RotateCcw className="w-4 h-4" />,
+                    variant: 'secondary',
+                    onClick: () => setSearchQuery(''),
+                  }
+                : {
+                    label: 'Ir a Mis Cursos',
+                    icon: <BookOpen className="w-4 h-4" />,
+                    onClick: onNavigateToCourses,
+                  }
+            }
+          />
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {filteredCerts.map((cert) => (

@@ -13,13 +13,15 @@ import {
   TrendingUp,
   Layers,
   Sparkles,
-  Loader2,
   Calendar,
   ChevronRight,
   PlusCircle,
   DollarSign,
 } from 'lucide-react';
 import { api } from './api';
+import LoadingSkeleton from './LoadingSkeleton';
+import EmptyState from './EmptyState';
+import ErrorState from './ErrorState';
 
 interface DashboardHomeViewProps {
   currentUser: {
@@ -41,6 +43,7 @@ export default function DashboardHomeView({
 }: DashboardHomeViewProps) {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     loadDashboard();
@@ -48,16 +51,21 @@ export default function DashboardHomeView({
 
   const loadDashboard = async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await api('/api/users/dashboard');
       if (res.ok) {
         const json = await res.json();
         setData(json);
       } else {
-        showToast('error', 'No se pudo cargar el panel de inicio');
+        const msg = 'No se pudo cargar el panel de inicio';
+        setError(msg);
+        showToast('error', msg);
       }
     } catch (err) {
       console.error(err);
+      const msg = 'No pudimos conectar con el servidor para cargar tu resumen.';
+      setError(msg);
       showToast('error', 'Error al consultar resumen');
     } finally {
       setLoading(false);
@@ -65,11 +73,16 @@ export default function DashboardHomeView({
   };
 
   if (loading) {
+    return <LoadingSkeleton variant="dashboard" />;
+  }
+
+  if (error || !data) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[50vh] gap-3">
-        <Loader2 className="w-8 h-8 text-[#F2412C] animate-spin" />
-        <p className="text-xs font-bold text-[#555861]">Cargando tu panel de inicio...</p>
-      </div>
+      <ErrorState
+        title="No pudimos cargar tu panel de inicio"
+        message={error || 'Ocurrió un error inesperado al cargar los datos.'}
+        onRetry={loadDashboard}
+      />
     );
   }
 
@@ -178,20 +191,16 @@ export default function DashboardHomeView({
             </div>
           </div>
         ) : (
-          <div className="bg-white border border-[#D1D5DB] rounded-3xl p-8 text-center space-y-3 shadow-xs">
-            <BookOpen className="w-10 h-10 text-[#555861] mx-auto" />
-            <h3 className="text-sm font-black text-[#2B2D33]">Aún no estás inscrito en ningún curso</h3>
-            <p className="text-xs text-[#555861] max-w-sm mx-auto">
-              Explora nuestro catálogo de cursos profesionales de negocios e inscríbete para empezar tu formación.
-            </p>
-            <button
-              onClick={() => onNavigate('catalog')}
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#F2412C] hover:bg-[#d93520] text-white text-xs font-black rounded-xl transition cursor-pointer shadow-xs"
-            >
-              <span>Ver Catálogo de Cursos</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </div>
+          <EmptyState
+            icon={<BookOpen className="w-8 h-8" />}
+            title="Aún no estás inscrito en ningún curso"
+            description="Explora nuestro catálogo de cursos profesionales de negocios e inscríbete para empezar tu formación."
+            action={{
+              label: 'Ver Catálogo de Cursos',
+              icon: <ArrowRight className="w-4 h-4" />,
+              onClick: () => onNavigate('catalog'),
+            }}
+          />
         )}
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -213,9 +222,16 @@ export default function DashboardHomeView({
             </div>
 
             {courses.length === 0 ? (
-              <div className="bg-white border border-[#D1D5DB] rounded-3xl p-6 text-center text-xs text-[#555861]">
-                No tienes cursos inscritos en este momento.
-              </div>
+              <EmptyState
+                compact
+                icon={<BookOpen className="w-6 h-6" />}
+                title="No tienes cursos inscritos"
+                description="Inscríbete a un curso del catálogo para seguir tu avance desde aquí."
+                action={{
+                  label: 'Explorar Catálogo',
+                  onClick: () => onNavigate('catalog'),
+                }}
+              />
             ) : (
               <div className="space-y-3">
                 {courses.slice(0, 4).map((c: any) => (
@@ -295,11 +311,19 @@ export default function DashboardHomeView({
 
             <div className="bg-white border border-[#D1D5DB] rounded-3xl p-5 shadow-xs space-y-3">
               {pendingActivities.length === 0 ? (
-                <div className="text-center py-6 text-xs text-[#555861] space-y-2">
-                  <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto" />
-                  <p className="font-bold text-[#2B2D33]">¡Estás al día!</p>
-                  <p className="text-[11px]">No tienes actividades pendientes de entrega.</p>
-                </div>
+                <EmptyState
+                  compact
+                  tone="emerald"
+                  icon={<CheckCircle2 className="w-6 h-6" />}
+                  title="¡Estás al día!"
+                  description="No tienes actividades pendientes de entrega."
+                  action={{
+                    label: 'Ir a Mis Cursos',
+                    variant: 'secondary',
+                    onClick: () => onNavigate('my-courses'),
+                  }}
+                  className="border-none shadow-none p-2 sm:p-4"
+                />
               ) : (
                 pendingActivities.map((act: any) => (
                   <div
@@ -412,11 +436,19 @@ export default function DashboardHomeView({
 
             <div className="bg-white border border-[#D1D5DB] rounded-3xl p-5 shadow-xs space-y-3">
               {pendingGrading.length === 0 ? (
-                <div className="text-center py-8 text-xs text-[#555861] space-y-2">
-                  <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto" />
-                  <p className="font-bold text-[#2B2D33]">¡Estás al día!</p>
-                  <p className="text-[11px]">No hay entregas pendientes de revisión en tus cursos.</p>
-                </div>
+                <EmptyState
+                  compact
+                  tone="emerald"
+                  icon={<CheckCircle2 className="w-6 h-6" />}
+                  title="¡Estás al día!"
+                  description="No hay entregas pendientes de revisión en tus cursos."
+                  action={{
+                    label: 'Ir a Mis Cursos',
+                    variant: 'secondary',
+                    onClick: () => onNavigate('teacher-courses'),
+                  }}
+                  className="border-none shadow-none p-2 sm:p-4"
+                />
               ) : (
                 pendingGrading.map((item: any) => (
                   <div
@@ -471,9 +503,18 @@ export default function DashboardHomeView({
 
             <div className="bg-white border border-[#D1D5DB] rounded-3xl p-5 shadow-xs space-y-3">
               {teacherCourses.length === 0 ? (
-                <div className="text-center py-6 text-xs text-[#555861]">
-                  Aún no has creado cursos.
-                </div>
+                <EmptyState
+                  compact
+                  icon={<BookOpen className="w-6 h-6" />}
+                  title="Aún no has creado cursos"
+                  description="Crea tu primer programa educativo para comenzar a publicar contenido."
+                  action={{
+                    label: 'Crear Nuevo Curso',
+                    icon: <PlusCircle className="w-3.5 h-3.5" />,
+                    onClick: () => onNavigate('create-course'),
+                  }}
+                  className="border-none shadow-none p-2 sm:p-4"
+                />
               ) : (
                 teacherCourses.map((c: any) => (
                   <div
@@ -659,9 +700,19 @@ export default function DashboardHomeView({
 
           <div className="space-y-3">
             {topCourses.length === 0 ? (
-              <div className="text-center py-8 text-xs text-[#555861]">
-                No hay datos de ventas registrados aún.
-              </div>
+              <EmptyState
+                compact
+                tone="amber"
+                icon={<Award className="w-6 h-6" />}
+                title="Sin ventas registradas aún"
+                description="Cuando los estudiantes se inscriban o confirmen pagos aparecerán aquí."
+                action={{
+                  label: 'Ver Cursos',
+                  variant: 'secondary',
+                  onClick: () => onNavigate('admin', 'courses'),
+                }}
+                className="border-none shadow-none p-2 sm:p-4"
+              />
             ) : (
               topCourses.map((c: any, idx: number) => (
                 <div

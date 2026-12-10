@@ -41,6 +41,9 @@ import UserProfileView from './UserProfileView';
 import DashboardHomeView from './DashboardHomeView';
 import CourseCatalogView from './CourseCatalogView';
 import ConfettiCelebration from './ConfettiCelebration';
+import LoadingSkeleton from './LoadingSkeleton';
+import EmptyState from './EmptyState';
+import ErrorState from './ErrorState';
 import { api, setCsrfToken as setGlobalCsrfToken, setOnUnauthorized } from './api';
 
 interface User {
@@ -167,8 +170,13 @@ export default function App() {
   const [catalogSearch, setCatalogSearch] = useState('');
   const [catalogPriceFilter, setCatalogPriceFilter] = useState<'all' | 'free' | 'paid'>('all');
   const [isCatalogLoading, setIsCatalogLoading] = useState(false);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
   const [myCourses, setMyCourses] = useState<EnrolledCourse[]>([]);
+  const [isMyCoursesLoading, setIsMyCoursesLoading] = useState(false);
+  const [myCoursesError, setMyCoursesError] = useState<string | null>(null);
   const [myOrders, setMyOrders] = useState<any[]>([]);
+  const [isMyOrdersLoading, setIsMyOrdersLoading] = useState(false);
+  const [myOrdersError, setMyOrdersError] = useState<string | null>(null);
   const [selectedReceiptUrl, setSelectedReceiptUrl] = useState<string | null>(null);
   const [courseDetail, setCourseDetail] = useState<CourseDetail | null>(null);
   const [classroomData, setClassroomData] = useState<ClassroomData | null>(null);
@@ -344,6 +352,7 @@ export default function App() {
 
   const loadCatalog = async (searchParam?: string, filterParam?: 'all' | 'free' | 'paid') => {
     setIsCatalogLoading(true);
+    setCatalogError(null);
     try {
       const s = searchParam !== undefined ? searchParam : catalogSearch;
       const f = filterParam !== undefined ? filterParam : catalogPriceFilter;
@@ -355,9 +364,12 @@ export default function App() {
       if (res.ok) {
         const data = await res.json();
         setCatalog(data);
+      } else {
+        setCatalogError('No pudimos cargar el catálogo de cursos en este momento.');
       }
     } catch (err) {
       console.error('Error cargando catálogo:', err);
+      setCatalogError('Error de conexión con el servidor al cargar el catálogo.');
     } finally {
       setIsCatalogLoading(false);
     }
@@ -372,27 +384,41 @@ export default function App() {
   }, [catalogSearch]);
 
   const loadMyCourses = async () => {
+    setIsMyCoursesLoading(true);
+    setMyCoursesError(null);
     try {
       const res = await api('/api/courses/my/enrolled');
       if (res.ok) {
         const data = await res.json();
         setMyCourses(data);
+      } else {
+        setMyCoursesError('No se pudieron cargar tus cursos inscritos.');
       }
     } catch (err) {
       console.error('Error cargando cursos inscritos:', err);
+      setMyCoursesError('Error de conexión con el servidor al cargar tus cursos.');
+    } finally {
+      setIsMyCoursesLoading(false);
     }
   };
 
   const loadMyOrders = async () => {
+    setIsMyOrdersLoading(true);
+    setMyOrdersError(null);
     try {
       const res = await api('/api/orders/my');
       if (res.ok) {
         const data = await res.json();
         setMyOrders(data);
         setPendingOrders(data.filter((o: any) => o.status === 'pending'));
+      } else {
+        setMyOrdersError('No se pudo cargar tu historial de pagos.');
       }
     } catch (err) {
       console.error('Error cargando órdenes:', err);
+      setMyOrdersError('Error de conexión con el servidor al consultar tus pagos.');
+    } finally {
+      setIsMyOrdersLoading(false);
     }
   };
 
@@ -599,26 +625,32 @@ export default function App() {
 
   // Renderizador de tarjetas de cursos inscritos para estudiante (V2.2)
   const renderEnrolledCourseCards = (coursesList: EnrolledCourse[]) => {
+    if (isMyCoursesLoading) {
+      return <LoadingSkeleton variant="cards" count={3} />;
+    }
+
+    if (myCoursesError) {
+      return (
+        <ErrorState
+          title="No pudimos cargar tus cursos"
+          message={myCoursesError}
+          onRetry={loadMyCourses}
+        />
+      );
+    }
+
     if (coursesList.length === 0) {
       return (
-        <div className="bg-white border border-[#D1D5DB] rounded-3xl p-10 sm:p-14 text-center space-y-4 max-w-lg mx-auto shadow-xs">
-          <div className="w-16 h-16 rounded-2xl bg-[#E4E6EA] flex items-center justify-center mx-auto text-[#555861]">
-            <BookOpen className="w-8 h-8" />
-          </div>
-          <div className="space-y-1">
-            <h3 className="text-lg font-bold text-[#2B2D33]">Aún no tienes cursos inscritos</h3>
-            <p className="text-xs text-[#555861] leading-relaxed max-w-sm mx-auto">
-              Inscríbete a un curso del catálogo para comenzar a aprender con certificación en tiempo real.
-            </p>
-          </div>
-          <button
-            onClick={() => setActiveTab('catalog')}
-            className="inline-flex items-center gap-2 bg-[#F2412C] hover:bg-[#D93522] text-white text-xs font-bold py-3 px-6 rounded-xl transition shadow-md shadow-[#F2412C]/20 cursor-pointer"
-          >
-            <BookOpen className="w-4 h-4" />
-            <span>Explorar Catálogo de Cursos</span>
-          </button>
-        </div>
+        <EmptyState
+          icon={<BookOpen className="w-8 h-8" />}
+          title="Aún no tienes cursos inscritos"
+          description="Inscríbete a un curso del catálogo para comenzar a aprender con certificación en tiempo real."
+          action={{
+            label: 'Explorar Catálogo de Cursos',
+            icon: <BookOpen className="w-4 h-4" />,
+            onClick: () => setActiveTab('catalog'),
+          }}
+        />
       );
     }
 
@@ -1042,6 +1074,8 @@ export default function App() {
             courses={catalog}
             myCourses={myCourses}
             isLoading={isCatalogLoading}
+            error={catalogError}
+            onRetry={() => loadCatalog(catalogSearch, catalogPriceFilter)}
             searchTerm={catalogSearch}
             priceFilter={catalogPriceFilter}
             onSearchChange={(term) => {
@@ -1232,25 +1266,25 @@ export default function App() {
               </button>
             </div>
 
-            {myOrders.length === 0 ? (
-              <div className="bg-white border border-[#D1D5DB] rounded-3xl p-10 sm:p-14 text-center space-y-4 max-w-lg mx-auto shadow-xs">
-                <div className="w-16 h-16 rounded-2xl bg-[#E4E6EA] flex items-center justify-center mx-auto text-[#555861]">
-                  <CreditCard className="w-8 h-8" />
-                </div>
-                <div className="space-y-1">
-                  <h3 className="text-lg font-bold text-[#2B2D33]">No tienes órdenes de pago</h3>
-                  <p className="text-xs text-[#555861] leading-relaxed max-w-sm mx-auto">
-                    Al adquirir cursos de pago o registrar transferencias bancarias, podrás hacer seguimiento a tus comprobantes desde esta sección.
-                  </p>
-                </div>
-                <button
-                  onClick={() => setActiveTab('catalog')}
-                  className="inline-flex items-center gap-2 bg-[#F2412C] hover:bg-[#D93522] text-white text-xs font-bold py-3 px-6 rounded-xl transition shadow-md shadow-[#F2412C]/20 cursor-pointer"
-                >
-                  <BookOpen className="w-4 h-4" />
-                  <span>Explorar Catálogo</span>
-                </button>
-              </div>
+            {isMyOrdersLoading ? (
+              <LoadingSkeleton variant="table" count={4} />
+            ) : myOrdersError ? (
+              <ErrorState
+                title="No se pudo cargar tu historial de pagos"
+                message={myOrdersError}
+                onRetry={loadMyOrders}
+              />
+            ) : myOrders.length === 0 ? (
+              <EmptyState
+                icon={<CreditCard className="w-8 h-8" />}
+                title="No tienes órdenes de pago"
+                description="Al adquirir cursos de pago o registrar transferencias bancarias, podrás hacer seguimiento a tus comprobantes desde esta sección."
+                action={{
+                  label: 'Explorar Catálogo',
+                  icon: <BookOpen className="w-4 h-4" />,
+                  onClick: () => setActiveTab('catalog'),
+                }}
+              />
             ) : (
               <div className="bg-white border border-[#D1D5DB] rounded-3xl overflow-hidden shadow-xs">
                 <div className="overflow-x-auto">

@@ -15,6 +15,9 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { api } from './api';
+import LoadingSkeleton from './LoadingSkeleton';
+import EmptyState from './EmptyState';
+import ErrorState from './ErrorState';
 
 interface StudentGradesData {
   course: {
@@ -86,6 +89,7 @@ export default function StudentGradesView({
 }: StudentGradesViewProps) {
   const [data, setData] = useState<StudentGradesData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     loadGrades();
@@ -93,16 +97,21 @@ export default function StudentGradesView({
 
   const loadGrades = async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await api(`/api/units/course/slug/${courseSlug}/my-grades`);
       if (res.ok) {
         const json = await res.json();
         setData(json);
       } else {
-        showToast('error', 'No se pudo cargar el boletín de calificaciones');
+        const msg = 'No se pudo cargar el boletín de calificaciones';
+        setError(msg);
+        showToast('error', msg);
       }
     } catch (err) {
       console.error(err);
+      const msg = 'No pudimos conectar con el servidor para cargar tus calificaciones.';
+      setError(msg);
       showToast('error', 'Error de conexión con el servidor');
     } finally {
       setLoading(false);
@@ -110,20 +119,32 @@ export default function StudentGradesView({
   };
 
   if (loading) {
+    return <LoadingSkeleton variant="detail" />;
+  }
+
+  if (error) {
     return (
-      <div className="bg-white border border-[#D1D5DB] rounded-3xl p-16 text-center text-xs text-[#555861] flex items-center justify-center gap-2 shadow-xs">
-        <Loader2 className="w-5 h-5 animate-spin text-[#F2412C]" />
-        <span>Cargando tu boletín académico...</span>
-      </div>
+      <ErrorState
+        title="No se pudo cargar tu boletín"
+        message={error}
+        onRetry={loadGrades}
+      />
     );
   }
 
   if (!data) {
     return (
-      <div className="bg-white border border-[#D1D5DB] rounded-3xl p-16 text-center text-xs text-[#555861] space-y-2 shadow-xs">
-        <AlertCircle className="w-8 h-8 text-[#555861] mx-auto opacity-60" />
-        <p>No se encontraron registros de calificaciones para este curso.</p>
-      </div>
+      <EmptyState
+        icon={<Award className="w-8 h-8" />}
+        title="Sin registros de calificaciones"
+        description="Todavía no hay actividades ni evaluaciones registradas para este curso."
+        action={{
+          label: 'Actualizar boletín',
+          icon: <RotateCcw className="w-3.5 h-3.5" />,
+          variant: 'secondary',
+          onClick: loadGrades,
+        }}
+      />
     );
   }
 

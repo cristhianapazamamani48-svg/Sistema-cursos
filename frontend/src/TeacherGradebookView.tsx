@@ -21,6 +21,9 @@ import {
   Check,
 } from 'lucide-react';
 import { api } from './api';
+import LoadingSkeleton from './LoadingSkeleton';
+import EmptyState from './EmptyState';
+import ErrorState from './ErrorState';
 
 export interface GradebookStudent {
   userId: number;
@@ -106,6 +109,7 @@ export default function TeacherGradebookView({
 }: TeacherGradebookViewProps) {
   const [data, setData] = useState<GradebookData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'matrix' | 'grading'>('matrix');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -113,6 +117,7 @@ export default function TeacherGradebookView({
   const [selectedActivityId, setSelectedActivityId] = useState<number | null>(null);
   const [activitySubmissions, setActivitySubmissions] = useState<any[]>([]);
   const [loadingSubmissions, setLoadingSubmissions] = useState(false);
+  const [submissionsError, setSubmissionsError] = useState<string | null>(null);
 
   // Formulario de calificación
   const [gradingScores, setGradingScores] = useState<Record<number, number>>({});
@@ -128,6 +133,7 @@ export default function TeacherGradebookView({
 
   const loadGradebook = async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await api(`/api/units/course/${courseId}/gradebook`);
       if (res.ok) {
@@ -137,10 +143,14 @@ export default function TeacherGradebookView({
           setSelectedActivityId(json.activities[0].id);
         }
       } else {
-        showToast('error', 'No se pudo cargar el libro de calificaciones');
+        const msg = 'No se pudo cargar el libro de calificaciones';
+        setError(msg);
+        showToast('error', msg);
       }
     } catch (err) {
       console.error(err);
+      const msg = 'Error al conectar con el servidor para cargar las calificaciones.';
+      setError(msg);
       showToast('error', 'Error al conectar con el servidor');
     } finally {
       setLoading(false);
@@ -156,6 +166,7 @@ export default function TeacherGradebookView({
 
   const loadActivitySubmissions = async (activityId: number) => {
     setLoadingSubmissions(true);
+    setSubmissionsError(null);
     try {
       const res = await api(`/api/units/activities/${activityId}/submissions`);
       if (res.ok) {
@@ -170,9 +181,12 @@ export default function TeacherGradebookView({
         }
         setGradingScores(scores);
         setGradingFeedbacks(feedbacks);
+      } else {
+        setSubmissionsError('No se pudieron cargar las entregas de esta actividad.');
       }
     } catch (err) {
       console.error(err);
+      setSubmissionsError('Error al conectar con el servidor al cargar entregas.');
     } finally {
       setLoadingSubmissions(false);
     }
@@ -343,15 +357,43 @@ export default function TeacherGradebookView({
       {activeTab === 'matrix' && (
         <div className="bg-white border border-[#D1D5DB] rounded-3xl overflow-hidden shadow-xs animate-fade-in">
           {loading ? (
-            <div className="p-16 text-center text-xs text-[#555861] flex items-center justify-center gap-2">
-              <Loader2 className="w-5 h-5 animate-spin text-[#F2412C]" />
-              <span>Cargando matriz de calificaciones...</span>
-            </div>
+            <LoadingSkeleton variant="table" count={5} className="border-none shadow-none" />
+          ) : error ? (
+            <ErrorState
+              title="No se pudo cargar la matriz de calificaciones"
+              message={error}
+              onRetry={loadGradebook}
+              className="border-none shadow-none"
+            />
           ) : filteredStudents.length === 0 ? (
-            <div className="p-16 text-center text-xs text-[#555861] space-y-2">
-              <Users className="w-10 h-10 text-[#555861] mx-auto opacity-60" />
-              <p>No se encontraron estudiantes inscritos para mostrar.</p>
-            </div>
+            <EmptyState
+              icon={<Users className="w-7 h-7" />}
+              title={
+                searchQuery
+                  ? 'No se encontraron estudiantes coincidentes'
+                  : 'Aún no hay estudiantes inscritos'
+              }
+              description={
+                searchQuery
+                  ? `No hay estudiantes cuyo nombre o correo coincida con "${searchQuery}".`
+                  : 'Cuando los estudiantes se inscriban en este curso verás sus notas aquí.'
+              }
+              action={
+                searchQuery
+                  ? {
+                      label: 'Limpiar búsqueda',
+                      variant: 'secondary',
+                      onClick: () => setSearchQuery(''),
+                    }
+                  : {
+                      label: 'Actualizar lista',
+                      icon: <RotateCcw className="w-3.5 h-3.5" />,
+                      variant: 'secondary',
+                      onClick: loadGradebook,
+                    }
+              }
+              className="border-none shadow-none"
+            />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
@@ -506,16 +548,37 @@ export default function TeacherGradebookView({
           {/* Listado de entregas de los estudiantes para la actividad seleccionada */}
           <div className="space-y-4">
             {loadingSubmissions ? (
-              <div className="bg-white border border-[#D1D5DB] rounded-3xl p-16 text-center text-xs text-[#555861] flex items-center justify-center gap-2">
-                <Loader2 className="w-5 h-5 animate-spin text-[#F2412C]" />
-                <span>Cargando entregas...</span>
-              </div>
+              <LoadingSkeleton variant="list" count={3} />
+            ) : submissionsError ? (
+              <ErrorState
+                title="No se pudieron cargar las entregas"
+                message={submissionsError}
+                onRetry={() => selectedActivityId && loadActivitySubmissions(selectedActivityId)}
+              />
             ) : activitySubmissions.length === 0 ? (
-              <div className="bg-white border border-[#D1D5DB] rounded-3xl p-16 text-center text-xs text-[#555861] space-y-2">
-                <FileText className="w-10 h-10 text-[#555861] mx-auto opacity-60" />
-                <h4 className="font-bold text-[#2B2D33]">Sin entregas registradas</h4>
-                <p>Ningún estudiante ha subido su resolución para esta actividad aún.</p>
-              </div>
+              <EmptyState
+                icon={<FileText className="w-7 h-7" />}
+                title="Sin entregas registradas"
+                description={
+                  selectedActivityId
+                    ? 'Ningún estudiante ha subido su resolución para esta actividad aún.'
+                    : 'Crea una actividad práctica en el temario del curso para recibir entregas.'
+                }
+                action={
+                  selectedActivityId
+                    ? {
+                        label: 'Recargar entregas',
+                        icon: <RotateCcw className="w-3.5 h-3.5" />,
+                        variant: 'secondary',
+                        onClick: () => loadActivitySubmissions(selectedActivityId),
+                      }
+                    : {
+                        label: 'Volver a Mis Cursos',
+                        variant: 'secondary',
+                        onClick: onBack,
+                      }
+                }
+              />
             ) : (
               activitySubmissions.map((sub) => {
                 const isGraded = sub.status === 'graded';

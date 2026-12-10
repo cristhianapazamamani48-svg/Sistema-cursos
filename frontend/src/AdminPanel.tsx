@@ -19,6 +19,9 @@ import {
   FileText,
 } from 'lucide-react';
 import { api } from './api';
+import LoadingSkeleton from './LoadingSkeleton';
+import EmptyState from './EmptyState';
+import ErrorState from './ErrorState';
 
 /* ------------------------------------------------------------------ */
 /* Interfaces                                                           */
@@ -117,6 +120,9 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
   const [users, setUsers] = useState<PlatformUser[]>([]);
   const [coursesList, setCoursesList] = useState<PlatformCourse[]>([]);
   const [loading, setLoading] = useState(false);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(true);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
@@ -171,31 +177,51 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
   }, [activeTab]);
 
   const loadSummary = async () => {
+    setSummaryLoading(true);
+    setSummaryError(null);
     try {
       const res = await api('/api/admin/summary');
-      if (res.ok) setSummary(await res.json());
-    } catch (err) { console.error(err); }
+      if (res.ok) {
+        setSummary(await res.json());
+      } else {
+        setSummaryError('No se pudo cargar el resumen administrativo.');
+      }
+    } catch (err) {
+      console.error(err);
+      setSummaryError('Error al conectar con el servidor para obtener el resumen.');
+    } finally {
+      setSummaryLoading(false);
+    }
   };
 
   const fetchData = async () => {
     setLoading(true);
+    setFetchError(null);
     setActionMsg(null);
     try {
       if (activeTab === 'orders') {
         const res = await api('/api/orders/admin/all');
         if (res.ok) setOrders(await res.json());
+        else setFetchError('No se pudieron cargar las órdenes de pago.');
       } else if (activeTab === 'videos') {
         const res = await api('/api/videos');
         if (res.ok) setVideos(await res.json());
+        else setFetchError('No se pudo cargar la lista de videos.');
       } else if (activeTab === 'users') {
         const res = await api('/api/admin/users');
         if (res.ok) setUsers(await res.json());
+        else setFetchError('No se pudo cargar el listado de usuarios.');
       } else if (activeTab === 'courses') {
         const res = await api('/api/courses/admin/all');
         if (res.ok) setCoursesList(await res.json());
+        else setFetchError('No se pudo cargar el listado de cursos.');
       }
-    } catch (err) { console.error(err); }
-    finally { setLoading(false); }
+    } catch (err) {
+      console.error(err);
+      setFetchError('No pudimos conectar con el servidor. Verifica tu conexión e inténtalo de nuevo.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleRefresh = () => {
@@ -496,6 +522,15 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
       {/* TAB RESUMEN                                                   */}
       {/* ============================================================ */}
       {activeTab === 'summary' && (
+        summaryLoading ? (
+          <LoadingSkeleton variant="dashboard" />
+        ) : summaryError ? (
+          <ErrorState
+            title="No pudimos cargar el resumen administrativo"
+            message={summaryError}
+            onRetry={loadSummary}
+          />
+        ) : (
         <div className="space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             {kpiCards.map((card) => {
@@ -543,6 +578,7 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
             </div>
           </div>
         </div>
+        )
       )}
 
       {/* ============================================================ */}
@@ -586,7 +622,44 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
             </div>
           </div>
 
-          {/* Tabla */}
+          {/* Tabla / Skeleton / Error / Estado Vacío */}
+          {loading ? (
+            <LoadingSkeleton variant="table" count={5} className="border-none shadow-none px-0" />
+          ) : fetchError ? (
+            <ErrorState
+              compact
+              title="No se pudieron cargar las órdenes"
+              message={fetchError}
+              onRetry={fetchData}
+              className="border-none shadow-none"
+            />
+          ) : filteredOrders.length === 0 ? (
+            <EmptyState
+              compact
+              icon={<CreditCard className="w-6 h-6" />}
+              title={
+                orderFilter !== 'all'
+                  ? `No hay órdenes en estado "${orderFilter === 'pending' ? 'Pendiente' : orderFilter === 'paid' ? 'Pagado' : 'Rechazado'}"`
+                  : 'No hay órdenes de pago registradas'
+              }
+              description="Cuando los estudiantes registren compras o suban comprobantes de transferencia aparecerán en esta cola."
+              action={
+                orderFilter !== 'all'
+                  ? {
+                      label: 'Ver todas las órdenes',
+                      variant: 'secondary',
+                      onClick: () => setOrderFilter('all'),
+                    }
+                  : {
+                      label: 'Actualizar lista',
+                      icon: <RefreshCw className="w-3.5 h-3.5" />,
+                      variant: 'secondary',
+                      onClick: fetchData,
+                    }
+              }
+              className="border-none shadow-none"
+            />
+          ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
@@ -603,16 +676,7 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E4E6EA] font-medium text-[#2B2D33]">
-                {loading ? (
-                  <tr><td colSpan={7} className="py-8 text-center text-[#9EA3AC]">Cargando...</td></tr>
-                ) : filteredOrders.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="py-8 text-center text-[#9EA3AC]">
-                      No hay órdenes {orderFilter !== 'all' ? `con estado "${orderFilter}"` : 'registradas'}.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredOrders.map((ord) => (
+                  {filteredOrders.map((ord) => (
                     <tr
                       key={ord.id}
                       onClick={() => { setSelectedOrder(ord); setShowRejectForm(false); setRejectReason(''); }}
@@ -640,11 +704,11 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
                         <Eye className="w-4 h-4 text-[#9EA3AC] group-hover:text-[#F2412C] transition-colors" />
                       </td>
                     </tr>
-                  ))
-                )}
+                  ))}
               </tbody>
             </table>
           </div>
+          )}
         </div>
       )}
 
@@ -665,6 +729,31 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
             </span>
           </div>
 
+          {loading ? (
+            <LoadingSkeleton variant="table" count={5} className="border-none shadow-none px-0" />
+          ) : fetchError ? (
+            <ErrorState
+              compact
+              title="No se pudieron cargar los videos"
+              message={fetchError}
+              onRetry={fetchData}
+              className="border-none shadow-none"
+            />
+          ) : videos.length === 0 ? (
+            <EmptyState
+              compact
+              icon={<Video className="w-6 h-6" />}
+              title="No hay videos registrados"
+              description="Cuando los docentes carguen videos de YouTube para sus lecciones aparecerán aquí para revisión."
+              action={{
+                label: 'Actualizar lista',
+                icon: <RefreshCw className="w-3.5 h-3.5" />,
+                variant: 'secondary',
+                onClick: fetchData,
+              }}
+              className="border-none shadow-none"
+            />
+          ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
@@ -679,12 +768,7 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E4E6EA] font-medium text-[#2B2D33]">
-                {loading ? (
-                  <tr><td colSpan={7} className="py-8 text-center text-[#9EA3AC]">Cargando...</td></tr>
-                ) : videos.length === 0 ? (
-                  <tr><td colSpan={7} className="py-8 text-center text-[#9EA3AC]">No hay videos registrados.</td></tr>
-                ) : (
-                  videos.map((vid) => (
+                  {videos.map((vid) => (
                     <tr key={vid.id} className="hover:bg-[#E4E6EA]/40 transition">
                       <td className="py-4 px-3 font-bold text-[#2B2D33]">#{vid.id}</td>
                       <td className="py-4 px-3 font-bold text-[#2B2D33]">
@@ -749,11 +833,11 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
                         )}
                       </td>
                     </tr>
-                  ))
-                )}
+                  ))}
               </tbody>
             </table>
           </div>
+          )}
         </div>
       )}
 
@@ -784,6 +868,30 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
             </div>
           </div>
 
+          {loading ? (
+            <LoadingSkeleton variant="table" count={5} className="border-none shadow-none px-0" />
+          ) : fetchError ? (
+            <ErrorState
+              compact
+              title="No se pudieron cargar los usuarios"
+              message={fetchError}
+              onRetry={fetchData}
+              className="border-none shadow-none"
+            />
+          ) : users.length === 0 ? (
+            <EmptyState
+              compact
+              icon={<Users className="w-6 h-6" />}
+              title="No hay usuarios registrados"
+              description="Crea una cuenta manualmente para empezar a gestionar estudiantes, docentes o administradores."
+              action={{
+                label: 'Crear Usuario',
+                icon: <UserPlus className="w-3.5 h-3.5" />,
+                onClick: () => setShowNewUserModal(true),
+              }}
+              className="border-none shadow-none"
+            />
+          ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
@@ -798,12 +906,7 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E4E6EA] font-medium text-[#2B2D33]">
-                {loading ? (
-                  <tr><td colSpan={7} className="py-8 text-center text-[#9EA3AC]">Cargando...</td></tr>
-                ) : users.length === 0 ? (
-                  <tr><td colSpan={7} className="py-8 text-center text-[#9EA3AC]">No hay usuarios registrados.</td></tr>
-                ) : (
-                  users.map((u) => (
+                  {users.map((u) => (
                     <tr key={u.id} className="hover:bg-[#E4E6EA]/40 transition">
                       <td className="py-4 px-3 font-bold text-[#2B2D33]">#{u.id}</td>
                       <td className="py-4 px-3 font-bold text-[#2B2D33]">{u.fullName}</td>
@@ -855,11 +958,11 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
                         </div>
                       </td>
                     </tr>
-                  ))
-                )}
+                  ))}
               </tbody>
             </table>
           </div>
+          )}
         </div>
       )}
 
@@ -880,6 +983,31 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
             </span>
           </div>
 
+          {loading ? (
+            <LoadingSkeleton variant="table" count={5} className="border-none shadow-none px-0" />
+          ) : fetchError ? (
+            <ErrorState
+              compact
+              title="No se pudieron cargar los cursos"
+              message={fetchError}
+              onRetry={fetchData}
+              className="border-none shadow-none"
+            />
+          ) : coursesList.length === 0 ? (
+            <EmptyState
+              compact
+              icon={<BookOpen className="w-6 h-6" />}
+              title="No hay cursos registrados"
+              description="Los cursos creados por docentes aparecerán aquí para revisión y publicación."
+              action={{
+                label: 'Actualizar lista',
+                icon: <RefreshCw className="w-3.5 h-3.5" />,
+                variant: 'secondary',
+                onClick: fetchData,
+              }}
+              className="border-none shadow-none"
+            />
+          ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
@@ -895,12 +1023,7 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E4E6EA] font-medium text-[#2B2D33]">
-                {loading ? (
-                  <tr><td colSpan={8} className="py-8 text-center text-[#9EA3AC]">Cargando...</td></tr>
-                ) : coursesList.length === 0 ? (
-                  <tr><td colSpan={8} className="py-8 text-center text-[#9EA3AC]">No hay cursos registrados.</td></tr>
-                ) : (
-                  coursesList.map((c) => (
+                  {coursesList.map((c) => (
                     <tr key={c.id} className="hover:bg-[#E4E6EA]/40 transition">
                       <td className="py-4 px-3 font-bold text-[#2B2D33]">#{c.id}</td>
                       <td className="py-4 px-3 font-bold text-[#2B2D33]">{c.title}</td>
@@ -941,11 +1064,11 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
                         </button>
                       </td>
                     </tr>
-                  ))
-                )}
+                  ))}
               </tbody>
             </table>
           </div>
+          )}
         </div>
       )}
 

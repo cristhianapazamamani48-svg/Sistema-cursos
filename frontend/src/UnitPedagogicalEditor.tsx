@@ -18,6 +18,9 @@ import {
   Link as LinkIcon,
 } from 'lucide-react';
 import { api } from './api';
+import LoadingSkeleton from './LoadingSkeleton';
+import EmptyState from './EmptyState';
+import ErrorState from './ErrorState';
 
 interface UnitResource {
   id: number;
@@ -92,6 +95,7 @@ export default function UnitPedagogicalEditor({
   const [resUrl, setResUrl] = useState('');
   const [resCategory, setResCategory] = useState<'study' | 'complementary'>('complementary');
   const [loadingResources, setLoadingResources] = useState(false);
+  const [resourcesError, setResourcesError] = useState<string | null>(null);
   const [addingResource, setAddingResource] = useState(false);
 
   // 3. Actividades
@@ -100,6 +104,7 @@ export default function UnitPedagogicalEditor({
   const [actDescription, setActDescription] = useState('');
   const [actInstructions, setActInstructions] = useState('');
   const [loadingActivities, setLoadingActivities] = useState(false);
+  const [activitiesError, setActivitiesError] = useState<string | null>(null);
   const [savingActivity, setSavingActivity] = useState(false);
 
   // 4. Foro
@@ -173,14 +178,18 @@ export default function UnitPedagogicalEditor({
   // ==========================================
   const loadResources = async () => {
     setLoadingResources(true);
+    setResourcesError(null);
     try {
       const res = await api(`/api/units/${lessonId}/resources`);
       if (res.ok) {
         const data = await res.json();
         setResources(data || []);
+      } else {
+        setResourcesError('No se pudieron cargar los recursos.');
       }
     } catch (err) {
       console.error(err);
+      setResourcesError('Error de conexión al cargar los recursos.');
     } finally {
       setLoadingResources(false);
     }
@@ -239,14 +248,18 @@ export default function UnitPedagogicalEditor({
   // ==========================================
   const loadActivities = async () => {
     setLoadingActivities(true);
+    setActivitiesError(null);
     try {
       const res = await api(`/api/units/${lessonId}/activities`);
       if (res.ok) {
         const data = await res.json();
         setActivities(data || []);
+      } else {
+        setActivitiesError('No se pudieron cargar las actividades.');
       }
     } catch (err) {
       console.error(err);
+      setActivitiesError('Error de conexión al cargar las actividades.');
     } finally {
       setLoadingActivities(false);
     }
@@ -621,9 +634,21 @@ export default function UnitPedagogicalEditor({
           {/* Lista de recursos cargados */}
           <div className="space-y-2">
             {loadingResources ? (
-              <p className="text-center text-[#555861] py-3">Cargando recursos...</p>
+              <LoadingSkeleton variant="list" count={2} />
+            ) : resourcesError ? (
+              <ErrorState
+                compact
+                title="No se pudieron cargar los recursos"
+                message={resourcesError}
+                onRetry={loadResources}
+              />
             ) : resources.length === 0 ? (
-              <p className="text-center text-[#555861] py-3">No hay recursos complementarios añadidos.</p>
+              <EmptyState
+                compact
+                icon={<Paperclip className="w-5 h-5" />}
+                title="Sin recursos complementarios"
+                description="Usa el formulario de arriba para añadir documentos PDF o enlaces útiles."
+              />
             ) : (
               resources.map((r) => (
                 <div
@@ -700,9 +725,21 @@ export default function UnitPedagogicalEditor({
           {/* Actividades existentes */}
           <div className="space-y-2">
             {loadingActivities ? (
-              <p className="text-center text-[#555861] py-3">Cargando actividades...</p>
+              <LoadingSkeleton variant="list" count={2} />
+            ) : activitiesError ? (
+              <ErrorState
+                compact
+                title="No se pudieron cargar las actividades"
+                message={activitiesError}
+                onRetry={loadActivities}
+              />
             ) : activities.length === 0 ? (
-              <p className="text-center text-[#555861] py-3">No hay actividades creadas en esta unidad.</p>
+              <EmptyState
+                compact
+                icon={<FileText className="w-5 h-5" />}
+                title="Sin actividades en esta unidad"
+                description="Completa el formulario superior para crear la primera actividad práctica."
+              />
             ) : (
               activities.map((a) => (
                 <div key={a.id} className="p-3 rounded-lg border border-[#D1D5DB] bg-[#F8F9FA] space-y-1">

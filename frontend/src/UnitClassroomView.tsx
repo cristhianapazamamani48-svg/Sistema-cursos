@@ -19,6 +19,9 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { api } from './api';
+import LoadingSkeleton from './LoadingSkeleton';
+import EmptyState from './EmptyState';
+import ErrorState from './ErrorState';
 
 export interface ClassroomLessonProps {
   id: number;
@@ -160,22 +163,26 @@ export default function UnitClassroomView({
   // Recursos complementarios
   const [resources, setResources] = useState<UnitResource[]>([]);
   const [loadingResources, setLoadingResources] = useState(false);
+  const [resourcesError, setResourcesError] = useState<string | null>(null);
 
   // Actividades
   const [activities, setActivities] = useState<UnitActivity[]>([]);
   const [loadingActivities, setLoadingActivities] = useState(false);
+  const [activitiesError, setActivitiesError] = useState<string | null>(null);
   const [submissionContent, setSubmissionContent] = useState('');
   const [submittingActivityId, setSubmittingActivityId] = useState<number | null>(null);
 
   // Foro
   const [forum, setForum] = useState<UnitForum | null>(null);
   const [loadingForum, setLoadingForum] = useState(false);
+  const [forumError, setForumError] = useState<string | null>(null);
   const [newMessage, setNewMessage] = useState('');
   const [postingMessage, setPostingMessage] = useState(false);
 
   // Evaluación
   const [quiz, setQuiz] = useState<UnitQuiz | null>(null);
   const [loadingQuiz, setLoadingQuiz] = useState(false);
+  const [quizError, setQuizError] = useState<string | null>(null);
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>({});
   const [submittingQuiz, setSubmittingQuiz] = useState(false);
   const [quizResult, setQuizResult] = useState<{
@@ -204,14 +211,18 @@ export default function UnitClassroomView({
   // Cargar recursos complementarios
   const loadResources = async () => {
     setLoadingResources(true);
+    setResourcesError(null);
     try {
       const res = await api(`/api/units/${lesson.id}/resources`);
       if (res.ok) {
         const data = await res.json();
         setResources(data || []);
+      } else {
+        setResourcesError('No se pudieron cargar los materiales complementarios.');
       }
     } catch (err) {
       console.error('Error cargando recursos:', err);
+      setResourcesError('Error al conectar con el servidor al cargar los materiales.');
     } finally {
       setLoadingResources(false);
     }
@@ -220,14 +231,18 @@ export default function UnitClassroomView({
   // Cargar actividades prácticas
   const loadActivities = async () => {
     setLoadingActivities(true);
+    setActivitiesError(null);
     try {
       const res = await api(`/api/units/${lesson.id}/activities`);
       if (res.ok) {
         const data = await res.json();
         setActivities(data || []);
+      } else {
+        setActivitiesError('No se pudieron cargar las actividades de la unidad.');
       }
     } catch (err) {
       console.error('Error cargando actividades:', err);
+      setActivitiesError('Error al conectar con el servidor al cargar actividades.');
     } finally {
       setLoadingActivities(false);
     }
@@ -264,14 +279,18 @@ export default function UnitClassroomView({
   // Cargar foro
   const loadForum = async () => {
     setLoadingForum(true);
+    setForumError(null);
     try {
       const res = await api(`/api/units/${lesson.id}/forum`);
       if (res.ok) {
         const data = await res.json();
         setForum(data);
+      } else {
+        setForumError('No se pudo cargar el foro de la unidad.');
       }
     } catch (err) {
       console.error('Error cargando foro:', err);
+      setForumError('Error al conectar con el servidor al cargar el foro.');
     } finally {
       setLoadingForum(false);
     }
@@ -306,6 +325,7 @@ export default function UnitClassroomView({
   // Cargar cuestionario/evaluación
   const loadQuiz = async () => {
     setLoadingQuiz(true);
+    setQuizError(null);
     try {
       const res = await api(`/api/units/${lesson.id}/quiz`);
       if (res.ok) {
@@ -322,9 +342,12 @@ export default function UnitClassroomView({
             maxAttempts: data.maxAttempts,
           });
         }
+      } else {
+        setQuizError('No se pudo cargar la evaluación de la unidad.');
       }
     } catch (err) {
       console.error('Error cargando evaluación:', err);
+      setQuizError('Error al conectar con el servidor al cargar la evaluación.');
     } finally {
       setLoadingQuiz(false);
     }
@@ -507,15 +530,26 @@ export default function UnitClassroomView({
           </div>
 
           {loadingResources ? (
-            <div className="p-8 text-center text-xs text-[#555861] flex items-center justify-center gap-2">
-              <Loader2 className="w-4 h-4 animate-spin text-[#F2412C]" />
-              <span>Cargando materiales...</span>
-            </div>
+            <LoadingSkeleton variant="list" count={2} />
+          ) : resourcesError ? (
+            <ErrorState
+              compact
+              title="No se pudieron cargar los materiales"
+              message={resourcesError}
+              onRetry={loadResources}
+            />
           ) : resources.length === 0 ? (
-            <div className="bg-[#F8F9FA] border border-[#D1D5DB] rounded-2xl p-8 text-center text-xs text-[#555861] space-y-2">
-              <File className="w-8 h-8 text-[#555861] mx-auto opacity-60" />
-              <p>No hay materiales complementarios cargados para esta unidad.</p>
-            </div>
+            <EmptyState
+              compact
+              icon={<File className="w-6 h-6" />}
+              title="Sin materiales complementarios"
+              description="No hay documentos o enlaces complementarios cargados para esta unidad."
+              action={{
+                label: 'Volver a Material de Estudio',
+                variant: 'secondary',
+                onClick: () => setActiveTab('estudio'),
+              }}
+            />
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {resources.map((res) => (
@@ -563,15 +597,26 @@ export default function UnitClassroomView({
           </div>
 
           {loadingActivities ? (
-            <div className="p-8 text-center text-xs text-[#555861] flex items-center justify-center gap-2">
-              <Loader2 className="w-4 h-4 animate-spin text-[#F2412C]" />
-              <span>Cargando actividades...</span>
-            </div>
+            <LoadingSkeleton variant="list" count={2} />
+          ) : activitiesError ? (
+            <ErrorState
+              compact
+              title="No se pudieron cargar las actividades"
+              message={activitiesError}
+              onRetry={loadActivities}
+            />
           ) : activities.length === 0 ? (
-            <div className="bg-[#F8F9FA] border border-[#D1D5DB] rounded-2xl p-8 text-center text-xs text-[#555861] space-y-2">
-              <FileText className="w-8 h-8 text-[#555861] mx-auto opacity-60" />
-              <p>No se han registrado actividades prácticas para esta unidad temática.</p>
-            </div>
+            <EmptyState
+              compact
+              icon={<FileText className="w-6 h-6" />}
+              title="Sin actividades prácticas"
+              description="No se han asignado tareas prácticas para esta unidad temática."
+              action={{
+                label: 'Ir al Foro de la Unidad',
+                variant: 'secondary',
+                onClick: () => setActiveTab('foro'),
+              }}
+            />
           ) : (
             <div className="space-y-4">
               {activities.map((act) => {
@@ -690,19 +735,31 @@ export default function UnitClassroomView({
           </div>
 
           {loadingForum ? (
-            <div className="p-8 text-center text-xs text-[#555861] flex items-center justify-center gap-2">
-              <Loader2 className="w-4 h-4 animate-spin text-[#F2412C]" />
-              <span>Cargando mensajes del foro...</span>
-            </div>
+            <LoadingSkeleton variant="list" count={2} />
+          ) : forumError ? (
+            <ErrorState
+              compact
+              title="No se pudo cargar el foro"
+              message={forumError}
+              onRetry={loadForum}
+            />
           ) : (
             <div className="space-y-4">
               {/* Lista de mensajes */}
               <div className="space-y-3">
                 {(!forum?.messages || forum.messages.length === 0) ? (
-                  <div className="bg-[#F8F9FA] border border-[#D1D5DB] rounded-2xl p-8 text-center text-xs text-[#555861] space-y-2">
-                    <MessageSquare className="w-8 h-8 text-[#555861] mx-auto opacity-60" />
-                    <p>Aún no hay mensajes en este foro. ¡Sé el primero en iniciar la conversación!</p>
-                  </div>
+                  <EmptyState
+                    compact
+                    icon={<MessageSquare className="w-6 h-6" />}
+                    title="Aún no hay mensajes en este foro"
+                    description="¡Sé el primero en plantear una consulta o compartir un aporte con tu docente y compañeros!"
+                    action={{
+                      label: 'Recargar foro',
+                      icon: <RotateCcw className="w-3.5 h-3.5" />,
+                      variant: 'secondary',
+                      onClick: loadForum,
+                    }}
+                  />
                 ) : (
                   forum.messages.map((m) => {
                     const isTeacher = m.authorRole === 'docente' || m.authorRole === 'admin' || m.authorRole === 'superadmin';
@@ -795,15 +852,26 @@ export default function UnitClassroomView({
           </div>
 
           {loadingQuiz ? (
-            <div className="p-8 text-center text-xs text-[#555861] flex items-center justify-center gap-2">
-              <Loader2 className="w-4 h-4 animate-spin text-[#F2412C]" />
-              <span>Cargando evaluación...</span>
-            </div>
+            <LoadingSkeleton variant="detail" />
+          ) : quizError ? (
+            <ErrorState
+              compact
+              title="No se pudo cargar la evaluación"
+              message={quizError}
+              onRetry={loadQuiz}
+            />
           ) : !quiz ? (
-            <div className="bg-[#F8F9FA] border border-[#D1D5DB] rounded-2xl p-8 text-center text-xs text-[#555861] space-y-2">
-              <HelpCircle className="w-8 h-8 text-[#555861] mx-auto opacity-60" />
-              <p>No se ha configurado una evaluación para esta unidad temática.</p>
-            </div>
+            <EmptyState
+              compact
+              icon={<HelpCircle className="w-6 h-6" />}
+              title="Sin evaluación en esta unidad"
+              description="No se ha configurado un cuestionario evaluativo para esta unidad temática."
+              action={{
+                label: 'Volver a Material de Estudio',
+                variant: 'secondary',
+                onClick: () => setActiveTab('estudio'),
+              }}
+            />
           ) : (
             <div className="space-y-6">
               {/* Resumen de configuración y resultados anteriores */}

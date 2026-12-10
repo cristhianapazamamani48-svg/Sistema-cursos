@@ -15,6 +15,9 @@ import {
   Layers,
   CheckCircle2,
 } from 'lucide-react';
+import LoadingSkeleton from './LoadingSkeleton';
+import EmptyState from './EmptyState';
+import ErrorState from './ErrorState';
 
 export interface CourseSummary {
   id: number;
@@ -43,6 +46,8 @@ interface CourseCatalogViewProps {
   courses: CourseSummary[];
   myCourses: EnrolledCourse[];
   isLoading: boolean;
+  error?: string | null;
+  onRetry?: () => void;
   searchTerm: string;
   priceFilter: 'all' | 'free' | 'paid';
   onSearchChange: (term: string) => void;
@@ -56,6 +61,8 @@ export default function CourseCatalogView({
   courses,
   myCourses,
   isLoading,
+  error,
+  onRetry,
   searchTerm,
   priceFilter,
   onSearchChange,
@@ -322,53 +329,46 @@ export default function CourseCatalogView({
 
         {/* SKELETON LOADERS (MIENTRAS CARGA) */}
         {isLoading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
-            {[1, 2, 3, 4, 5, 6].map((i) => (
-              <div
-                key={i}
-                className="bg-white border border-[#E4E6EA] rounded-3xl overflow-hidden shadow-xs animate-pulse p-4 space-y-4"
-              >
-                <div className="w-full h-48 bg-slate-200 rounded-2xl" />
-                <div className="space-y-2">
-                  <div className="w-24 h-4 bg-slate-200 rounded" />
-                  <div className="w-full h-6 bg-slate-200 rounded" />
-                  <div className="w-3/4 h-4 bg-slate-200 rounded" />
-                </div>
-                <div className="flex justify-between items-center pt-2">
-                  <div className="w-20 h-4 bg-slate-200 rounded" />
-                  <div className="w-24 h-8 bg-slate-200 rounded-xl" />
-                </div>
-              </div>
-            ))}
-          </div>
+          <LoadingSkeleton variant="cards" count={6} />
+        ) : error ? (
+          <ErrorState
+            title="No se pudo cargar el catálogo"
+            message={error}
+            onRetry={onRetry || (() => onPriceFilterChange(priceFilter))}
+          />
         ) : filteredCourses.length === 0 ? (
           /* ESTADO VACÍO (SIN RESULTADOS) */
-          <div className="bg-white border border-[#D1D5DB] rounded-3xl p-12 text-center max-w-lg mx-auto space-y-4 shadow-xs">
-            <div className="w-16 h-16 rounded-2xl bg-red-50 text-[#F2412C] flex items-center justify-center mx-auto">
-              <SearchX className="w-8 h-8" />
-            </div>
-            <div className="space-y-1">
-              <h3 className="text-base font-black text-[#2B2D33]">No se encontraron cursos</h3>
-              <p className="text-xs text-[#555861] leading-relaxed">
-                {searchTerm || selectedCategory !== 'all' || priceFilter !== 'all'
-                  ? 'No hay programas académicos que coincidan con tus criterios de búsqueda o filtros seleccionados.'
-                  : 'Actualmente no hay cursos publicados en el catálogo.'}
-              </p>
-            </div>
-            {(searchTerm || selectedCategory !== 'all' || priceFilter !== 'all') && (
-              <button
-                onClick={() => {
-                  onSearchChange('');
-                  setSelectedCategory('all');
-                  onPriceFilterChange('all');
-                }}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#2B2D33] hover:bg-[#1E2024] text-white text-xs font-bold transition cursor-pointer shadow-xs"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Restablecer Filtros</span>
-              </button>
-            )}
-          </div>
+          <EmptyState
+            icon={<SearchX className="w-8 h-8" />}
+            tone="accent"
+            title="No se encontraron cursos"
+            description={
+              searchTerm || selectedCategory !== 'all' || priceFilter !== 'all'
+                ? 'No hay programas académicos que coincidan con tus criterios de búsqueda o filtros seleccionados.'
+                : 'Actualmente no hay cursos publicados en el catálogo.'
+            }
+            action={
+              searchTerm || selectedCategory !== 'all' || priceFilter !== 'all'
+                ? {
+                    label: 'Restablecer Filtros',
+                    icon: <RotateCcw className="w-3.5 h-3.5" />,
+                    variant: 'secondary',
+                    onClick: () => {
+                      onSearchChange('');
+                      setSelectedCategory('all');
+                      onPriceFilterChange('all');
+                    },
+                  }
+                : onRetry
+                ? {
+                    label: 'Actualizar Catálogo',
+                    icon: <RotateCcw className="w-3.5 h-3.5" />,
+                    variant: 'secondary',
+                    onClick: onRetry,
+                  }
+                : undefined
+            }
+          />
         ) : (
           /* GRILLA DE TARJETAS DE CURSOS */
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
