@@ -13,7 +13,15 @@ async function bootstrap() {
   app.set('trust proxy', 1);
 
   // Cabeceras de seguridad con Helmet
-  app.use(helmet({ contentSecurityPolicy: false }));
+  // crossOriginOpenerPolicy: 'same-origin-allow-popups' es obligatorio para que el popup de Google Identity Services
+  // (/gsi/transform) pueda devolver el id_token al opener y cerrarse automáticamente.
+  app.use(
+    helmet({
+      contentSecurityPolicy: false,
+      crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
+      referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+    }),
+  );
 
   const frontendUrl = configService.get<string>('FRONTEND_URL', 'http://localhost:5173');
   const port = configService.get<number>('PORT', 3000);
