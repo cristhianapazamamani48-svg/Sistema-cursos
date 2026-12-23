@@ -1,13 +1,15 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { OrdersService } from './orders.service';
 import { PG_POOL, DRIZZLE_DB } from '../database/database.provider';
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
+import { NotificationsService } from '../notifications/notifications.service';
 
 describe('OrdersService', () => {
   let service: OrdersService;
   let mockPool: { query: jest.Mock; connect: jest.Mock };
   let mockDb: any;
   let mockClient: any;
+  let mockNotifications: { createNotification: jest.Mock; createNotificationsForUsers: jest.Mock };
 
   beforeEach(async () => {
     mockClient = {
@@ -17,6 +19,10 @@ describe('OrdersService', () => {
     mockPool = {
       query: jest.fn(),
       connect: jest.fn().mockResolvedValue(mockClient),
+    };
+    mockNotifications = {
+      createNotification: jest.fn().mockResolvedValue(undefined),
+      createNotificationsForUsers: jest.fn().mockResolvedValue(undefined),
     };
     mockDb = {
       select: jest.fn().mockReturnThis(),
@@ -34,6 +40,7 @@ describe('OrdersService', () => {
         OrdersService,
         { provide: PG_POOL, useValue: mockPool },
         { provide: DRIZZLE_DB, useValue: mockDb },
+        { provide: NotificationsService, useValue: mockNotifications },
       ],
     }).compile();
 
@@ -129,6 +136,77 @@ describe('OrdersService', () => {
       expect(enrollQueryCall).toBeDefined();
       expect(enrollQueryCall[0]).toContain('ON CONFLICT (user_id, course_id) DO UPDATE');
       expect(enrollQueryCall[0]).toContain("WHERE enrollments.status = 'cancelled'");
+    });
+  });
+
+  describe('submitOrderReceipt y paymentSettings', () => {
+    it('debe impedir subir comprobante de una orden que pertenece a otro usuario', async () => {
+      mockPool.query.mockResolvedValueOnce({
+        rowCount: 1,
+        rows: [{ id: 10, user_id: 99, course_id: 5, amount: '250.00', currency: 'BOB', status: 'pending' }],
+      });
+
+      await expect(
+        service.submitOrderReceipt(10, 1, { receiptUrl: 'https://ejemplo.com/recibo.jpg' }),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('debe actualizar comprobante y facturación y notificar a los administradores activos', async () => {
+      mockPool.query
+        .mockResolvedValueOnce({
+          rowCount: 1,
+          rows: [
+            {
+              id: 10,
+              user_id: 1,
+              course_id: 5,
+              amount: '250.00',
+              currency: 'BOB',
+              status: 'pending',
+              course_title: 'Finanzas Aplicadas',
+            },
+          ],
+        })
+        .mockResolvedValueOnce({
+          rowCount: 1,
+          rows: [
+            {
+              id: 10,
+              userId: 1,
+              courseId: 5,
+              receiptUrl: 'https://ejemplo.com/comprobante.png',
+              billingNit: '1234567',
+              billingName: 'Juan Pérez',
+            },
+          ],
+        })
+        .mockResolvedValueOnce({ rows: [{ id: 50 }, { id: 51 }] }) // admins activos
+        .mockResolvedValueOnce({ rows: [{ full_name: 'Juan Pérez', email: 'juan@demo.com' }] }); // estudiante
+
+      const res = await service.submitOrderReceipt(10, 1, {
+        receiptUrl: 'https://ejemplo.com/comprobante.png',
+        billingNit: '1234567',
+        billingName: 'Juan Pérez',
+      });
+
+      expect(res.order.billingNit).toBe('1234567');
+      expect(res.order.billingName).toBe('Juan Pérez');
+      expect(mockNotifications.createNotificationsForUsers).toHaveBeenCalledWith(
+        [50, 51],
+        expect.objectContaining({
+          type: 'payment_receipt_uploaded',
+          link: 'admin',
+        }),
+      );
+    });
+
+    it('debe devolver configuración de pago por defecto si la tabla aún no tiene filas', async () => {
+      mockPool.query.mockResolvedValueOnce({ rowCount: 0, rows: [] });
+
+      const settings = await service.getPaymentSettings();
+
+      expect(settings.paymentDeadlineHours).toBe(48);
+      expect(settings.bankName).toContain('BNB');
     });
   });
 });

@@ -14,6 +14,7 @@ import {
   Award,
   X,
   UserCircle,
+  QrCode,
 } from 'lucide-react';
 
 export type AppTab =
@@ -21,6 +22,7 @@ export type AppTab =
   | 'home'
   | 'catalog'
   | 'course-detail'
+  | 'checkout'
   | 'my-courses'
   | 'my-certificates'
   | 'my-orders'
@@ -30,7 +32,7 @@ export type AppTab =
   | 'admin'
   | 'profile';
 
-export type AdminSubTab = 'summary' | 'orders' | 'videos' | 'users' | 'courses';
+export type AdminSubTab = 'summary' | 'orders' | 'videos' | 'users' | 'courses' | 'payment-settings';
 
 export interface SidebarProps {
   currentUser: {
@@ -280,6 +282,16 @@ export default function Sidebar({
         isActive: activeTab === 'admin' && adminTab === 'courses',
         onClick: () => {
           onNavigate('admin', 'courses');
+          onCloseMobile();
+        },
+      },
+      {
+        id: 'admin-payment-settings',
+        label: 'Datos de Pago',
+        icon: QrCode,
+        isActive: activeTab === 'admin' && adminTab === 'payment-settings',
+        onClick: () => {
+          onNavigate('admin', 'payment-settings');
           onCloseMobile();
         },
       },

@@ -64,6 +64,11 @@ function getNotificationVisual(type: string) {
         icon: CreditCard,
         bgClass: 'bg-red-50 text-red-600 border-red-200',
       };
+    case 'payment_receipt_uploaded':
+      return {
+        icon: CreditCard,
+        bgClass: 'bg-amber-50 text-amber-600 border-amber-200',
+      };
     case 'grade_published':
       return {
         icon: ClipboardCheck,

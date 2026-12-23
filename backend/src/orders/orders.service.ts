@@ -5,6 +5,7 @@ import {
   NotFoundException,
   BadRequestException,
   ConflictException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { Pool } from 'pg';
 import { PG_POOL, DRIZZLE_DB, DrizzleDb } from '../database/database.provider';
@@ -12,6 +13,8 @@ import { orders, enrollments, courses } from '../database/schema';
 import { eq, and } from 'drizzle-orm';
 import {
   CreateOrderDto,
+  SubmitOrderReceiptDto,
+  UpdatePaymentSettingsDto,
   ConfirmManualPaymentDto,
   WebhookPaymentDto,
   AdminEnrollDto,
@@ -67,14 +70,48 @@ export class OrdersService {
       )
       .limit(1);
 
+    const cleanBillingNit = dto.billingNit?.trim() || null;
+    const cleanBillingName = dto.billingName?.trim() || null;
+    const cleanReceiptUrl = dto.receiptUrl?.trim() || null;
+
     if (existingOrder) {
+      let currentOrder: any = existingOrder;
+      if (cleanReceiptUrl || cleanBillingNit !== null || cleanBillingName !== null) {
+        const updRes = await this.pool.query(
+          `UPDATE orders
+              SET billing_nit  = COALESCE($1, billing_nit),
+                  billing_name = COALESCE($2, billing_name),
+                  receipt_url  = COALESCE($3, receipt_url),
+                  updated_at   = now()
+            WHERE id = $4
+            RETURNING id, user_id as "userId", course_id as "courseId", amount, currency, status,
+                      receipt_url as "receiptUrl", billing_nit as "billingNit", billing_name as "billingName",
+                      created_at as "createdAt";`,
+          [cleanBillingNit, cleanBillingName, cleanReceiptUrl, existingOrder.id],
+        );
+        if (updRes.rows[0]) {
+          currentOrder = updRes.rows[0];
+        }
+        if (cleanReceiptUrl) {
+          await this.notifyAdminsReceiptUploaded(
+            Number(existingOrder.id),
+            userId,
+            course.title,
+            existingOrder.amount,
+            existingOrder.currency,
+          );
+        }
+      }
+
       return {
-        message: 'Ya tienes una orden de pago pendiente para este curso',
-        id: Number(existingOrder.id),
-        amount: existingOrder.amount,
-        currency: existingOrder.currency,
-        status: existingOrder.status,
-        order: existingOrder,
+        message: cleanReceiptUrl
+          ? 'Comprobante enviado correctamente. Un administrador validará tu pago.'
+          : 'Ya tienes una orden de pago pendiente para este curso',
+        id: Number(currentOrder.id),
+        amount: currentOrder.amount,
+        currency: currentOrder.currency,
+        status: currentOrder.status,
+        order: currentOrder,
       };
     }
 
@@ -85,10 +122,19 @@ export class OrdersService {
       await client.query('BEGIN');
 
       const orderInsertRes = await client.query(
-        `INSERT INTO orders (user_id, course_id, amount, currency, status)
-         VALUES ($1, $2, $3, $4, $5)
-         RETURNING id, user_id, course_id, amount, currency, status;`,
-        [userId, dto.courseId, course.price, course.currency, priceNum === 0 ? 'paid' : 'pending'],
+        `INSERT INTO orders (user_id, course_id, amount, currency, status, billing_nit, billing_name, receipt_url)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING id, user_id, course_id, amount, currency, status, billing_nit as "billingNit", billing_name as "billingName", receipt_url as "receiptUrl";`,
+        [
+          userId,
+          dto.courseId,
+          course.price,
+          course.currency,
+          priceNum === 0 ? 'paid' : 'pending',
+          cleanBillingNit,
+          cleanBillingName,
+          cleanReceiptUrl,
+        ],
       );
       const newOrder = orderInsertRes.rows[0];
 
@@ -97,6 +143,16 @@ export class OrdersService {
       }
 
       await client.query('COMMIT');
+
+      if (priceNum > 0 && cleanReceiptUrl) {
+        await this.notifyAdminsReceiptUploaded(
+          Number(newOrder.id),
+          userId,
+          course.title,
+          newOrder.amount,
+          newOrder.currency,
+        );
+      }
 
       return {
         message: priceNum === 0 ? 'Curso gratuito activado con éxito' : 'Orden de compra creada',
@@ -152,10 +208,10 @@ export class OrdersService {
             SET status       = 'paid',
                 confirmed_by = $1,
                 confirmed_at = $2,
-                receipt_url  = $3,
+                receipt_url  = COALESCE($3, receipt_url),
                 updated_at   = $2
           WHERE id = $4;`,
-        [adminId, now, dto.receiptUrl || null, orderId],
+        [adminId, now, dto.receiptUrl?.trim() || null, orderId],
       );
 
       const enrollmentId = await this.executeEnrollmentUpsert(
@@ -443,6 +499,237 @@ export class OrdersService {
   }
 
   /**
+   * Notifica a todos los administradores activos cuando un estudiante envía un comprobante.
+   */
+  private async notifyAdminsReceiptUploaded(
+    orderId: number,
+    studentId: number,
+    courseTitle: string,
+    amount: string | number,
+    currency: string,
+  ): Promise<void> {
+    if (!this.notificationsService) return;
+    try {
+      const [adminsRes, studentRes] = await Promise.all([
+        this.pool.query(
+          `SELECT id FROM users WHERE role IN ('admin', 'superadmin') AND is_active = true;`,
+        ),
+        this.pool.query(`SELECT full_name, email FROM users WHERE id = $1 LIMIT 1;`, [studentId]),
+      ]);
+      const adminIds = adminsRes.rows.map((r) => Number(r.id)).filter((id) => id !== Number(studentId));
+      if (adminIds.length === 0) return;
+
+      const studentRow = studentRes.rows[0];
+      const studentName =
+        studentRow?.full_name?.trim() || studentRow?.email?.split('@')[0] || `Usuario #${studentId}`;
+
+      await this.notificationsService.createNotificationsForUsers(adminIds, {
+        type: 'payment_receipt_uploaded',
+        title: 'Nuevo comprobante de pago',
+        message: `${studentName} subió el comprobante de la Orden #${orderId} (${courseTitle} — ${amount} ${currency}).`,
+        link: 'admin',
+        metadata: {
+          orderId,
+          adminTab: 'orders',
+        },
+      });
+    } catch {
+      // No interrumpir flujo principal si falla la notificación
+    }
+  }
+
+  /**
+   * Subir o actualizar comprobante y datos de facturación de una orden pendiente propia
+   */
+  async submitOrderReceipt(orderId: number, userId: number, dto: SubmitOrderReceiptDto) {
+    const orderRes = await this.pool.query(
+      `SELECT o.id, o.user_id, o.course_id, o.amount, o.currency, o.status, c.title as course_title
+         FROM orders o
+         LEFT JOIN courses c ON c.id = o.course_id
+        WHERE o.id = $1
+        LIMIT 1;`,
+      [orderId],
+    );
+
+    if (orderRes.rowCount === 0) {
+      throw new NotFoundException(`Orden #${orderId} no encontrada`);
+    }
+
+    const order = orderRes.rows[0];
+    if (Number(order.user_id) !== Number(userId)) {
+      throw new ForbiddenException('No tienes permiso para actualizar esta orden');
+    }
+    if (order.status !== 'pending') {
+      throw new BadRequestException('Solo se puede adjuntar comprobante a órdenes pendientes');
+    }
+
+    const cleanNit = dto.billingNit !== undefined ? dto.billingNit.trim() || null : undefined;
+    const cleanName = dto.billingName !== undefined ? dto.billingName.trim() || null : undefined;
+
+    const updateRes = await this.pool.query(
+      `UPDATE orders
+          SET receipt_url  = $1,
+              billing_nit  = CASE WHEN $2::boolean THEN $3 ELSE billing_nit END,
+              billing_name = CASE WHEN $4::boolean THEN $5 ELSE billing_name END,
+              updated_at   = now()
+        WHERE id = $6
+        RETURNING id, user_id as "userId", course_id as "courseId", amount, currency, status,
+                  receipt_url as "receiptUrl", billing_nit as "billingNit", billing_name as "billingName",
+                  confirmed_at as "confirmedAt", created_at as "createdAt";`,
+      [
+        dto.receiptUrl.trim(),
+        cleanNit !== undefined,
+        cleanNit ?? null,
+        cleanName !== undefined,
+        cleanName ?? null,
+        orderId,
+      ],
+    );
+
+    const courseTitle = order.course_title || `Curso #${order.course_id}`;
+    await this.notifyAdminsReceiptUploaded(
+      orderId,
+      userId,
+      courseTitle,
+      order.amount,
+      order.currency,
+    );
+
+    return {
+      message: 'Comprobante enviado correctamente. El equipo administrativo lo revisará pronto.',
+      order: updateRes.rows[0],
+    };
+  }
+
+  /**
+   * Obtener configuración e instrucciones de pago (cuentas, QR y plazo)
+   */
+  async getPaymentSettings() {
+    const res = await this.pool.query(
+      `SELECT id,
+              bank_name as "bankName",
+              account_number as "accountNumber",
+              account_holder as "accountHolder",
+              account_type as "accountType",
+              qr_image_url as "qrImageUrl",
+              payment_deadline_hours as "paymentDeadlineHours",
+              instructions,
+              updated_at as "updatedAt"
+         FROM payment_settings
+        ORDER BY id ASC
+        LIMIT 1;`,
+    );
+
+    if (res.rowCount && res.rowCount > 0) {
+      return res.rows[0];
+    }
+
+    return {
+      id: 1,
+      bankName: 'Banco Nacional de Bolivia (BNB)',
+      accountNumber: '1000-234567-89',
+      accountHolder: 'EducaSuite 360 S.R.L.',
+      accountType: 'Caja de Ahorros (BOB)',
+      qrImageUrl: null,
+      paymentDeadlineHours: 48,
+      instructions:
+        'Realiza la transferencia o escanea el código QR por el monto exacto y sube tu comprobante para activar tu inscripción.',
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  /**
+   * Actualizar configuración e instrucciones de pago (Admin / Superadmin)
+   */
+  async updatePaymentSettings(adminId: number, dto: UpdatePaymentSettingsDto) {
+    const existing = await this.pool.query(`SELECT id FROM payment_settings ORDER BY id ASC LIMIT 1;`);
+    const cleanQr = dto.qrImageUrl ? dto.qrImageUrl.trim() : null;
+
+    let saved;
+    if (existing.rowCount && existing.rowCount > 0) {
+      const targetId = existing.rows[0].id;
+      const upd = await this.pool.query(
+        `UPDATE payment_settings
+            SET bank_name              = $1,
+                account_number         = $2,
+                account_holder         = $3,
+                account_type           = $4,
+                qr_image_url           = $5,
+                payment_deadline_hours = $6,
+                instructions           = $7,
+                updated_by             = $8,
+                updated_at             = now()
+          WHERE id = $9
+          RETURNING id,
+                    bank_name as "bankName",
+                    account_number as "accountNumber",
+                    account_holder as "accountHolder",
+                    account_type as "accountType",
+                    qr_image_url as "qrImageUrl",
+                    payment_deadline_hours as "paymentDeadlineHours",
+                    instructions,
+                    updated_at as "updatedAt";`,
+        [
+          dto.bankName,
+          dto.accountNumber,
+          dto.accountHolder,
+          dto.accountType,
+          cleanQr,
+          dto.paymentDeadlineHours,
+          dto.instructions,
+          adminId,
+          targetId,
+        ],
+      );
+      saved = upd.rows[0];
+    } else {
+      const ins = await this.pool.query(
+        `INSERT INTO payment_settings (
+           bank_name, account_number, account_holder, account_type,
+           qr_image_url, payment_deadline_hours, instructions, updated_by
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING id,
+                   bank_name as "bankName",
+                   account_number as "accountNumber",
+                   account_holder as "accountHolder",
+                   account_type as "accountType",
+                   qr_image_url as "qrImageUrl",
+                   payment_deadline_hours as "paymentDeadlineHours",
+                   instructions,
+                   updated_at as "updatedAt";`,
+        [
+          dto.bankName,
+          dto.accountNumber,
+          dto.accountHolder,
+          dto.accountType,
+          cleanQr,
+          dto.paymentDeadlineHours,
+          dto.instructions,
+          adminId,
+        ],
+      );
+      saved = ins.rows[0];
+    }
+
+    await this.pool
+      .query(
+        `INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata, created_at)
+         VALUES ($1, $2, $3, $4, $5, now());`,
+        [
+          adminId,
+          'payment_settings.updated',
+          'payment_settings',
+          saved.id,
+          JSON.stringify({ bankName: saved.bankName, paymentDeadlineHours: saved.paymentDeadlineHours }),
+        ],
+      )
+      .catch(() => {});
+
+    return saved;
+  }
+
+  /**
    * Listar órdenes del usuario autenticado con datos del curso
    */
   async findUserOrders(userId: number) {
@@ -455,6 +742,8 @@ export class OrdersService {
         o.currency,
         o.status,
         o.receipt_url as "receiptUrl",
+        o.billing_nit as "billingNit",
+        o.billing_name as "billingName",
         o.confirmed_at as "confirmedAt",
         o.created_at as "createdAt",
         c.title as "courseTitle",
@@ -481,10 +770,12 @@ export class OrdersService {
         o.currency,
         o.status,
         o.receipt_url,
+        o.billing_nit,
+        o.billing_name,
         o.confirmed_by,
         o.confirmed_at,
         o.created_at,
-        u.name        AS student_name,
+        u.full_name   AS student_name,
         u.email       AS student_email,
         c.title       AS course_title,
         c.slug        AS course_slug

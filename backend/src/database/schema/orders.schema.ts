@@ -1,4 +1,4 @@
-import { pgTable, bigint, text, numeric, timestamp, jsonb } from 'drizzle-orm/pg-core';
+import { pgTable, bigint, text, integer, numeric, timestamp, jsonb } from 'drizzle-orm/pg-core';
 import { users } from './users.schema';
 import { courses } from './courses.schema';
 
@@ -32,7 +32,22 @@ export const orders = pgTable('orders', {
   confirmedBy: bigint('confirmed_by', { mode: 'number' }).references(() => users.id),
   confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
   receiptUrl: text('receipt_url'),
+  billingNit: text('billing_nit'),
+  billingName: text('billing_name'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const paymentSettings = pgTable('payment_settings', {
+  id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+  bankName: text('bank_name').notNull().default('Banco Nacional de Bolivia (BNB)'),
+  accountNumber: text('account_number').notNull().default('1000-234567-89'),
+  accountHolder: text('account_holder').notNull().default('EducaSuite 360 S.R.L.'),
+  accountType: text('account_type').notNull().default('Caja de Ahorros (BOB)'),
+  qrImageUrl: text('qr_image_url'),
+  paymentDeadlineHours: integer('payment_deadline_hours').notNull().default(48),
+  instructions: text('instructions').notNull(),
+  updatedBy: bigint('updated_by', { mode: 'number' }).references(() => users.id),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -53,3 +68,5 @@ export type Order = typeof orders.$inferSelect;
 export type NewOrder = typeof orders.$inferInsert;
 export type Transaction = typeof transactions.$inferSelect;
 export type NewTransaction = typeof transactions.$inferInsert;
+export type PaymentSetting = typeof paymentSettings.$inferSelect;
+export type NewPaymentSetting = typeof paymentSettings.$inferInsert;

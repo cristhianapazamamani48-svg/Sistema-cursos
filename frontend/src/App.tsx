@@ -44,6 +44,7 @@ import PublicLandingView, { PublicHeader, PublicFooter } from './PublicLandingVi
 import GoogleAuthButton from './GoogleAuthButton';
 import GuidedTour, { hasSeenTour, markTourSeen } from './GuidedTour';
 import NotificationBell, { type NotificationItem } from './NotificationBell';
+import CheckoutView, { type CheckoutCourse, type CheckoutExistingOrder } from './CheckoutView';
 import ConfettiCelebration from './ConfettiCelebration';
 import LoadingSkeleton from './LoadingSkeleton';
 import EmptyState from './EmptyState';
@@ -189,6 +190,11 @@ export default function App() {
   const [classroomViewMode, setClassroomViewMode] = useState<'content' | 'grades'>('content');
   const [pendingOrders, setPendingOrders] = useState<any[]>([]);
   const [teacherSubTab, setTeacherSubTab] = useState<'teaching' | 'enrolled'>('teaching');
+  const [checkoutContext, setCheckoutContext] = useState<{
+    course: CheckoutCourse;
+    existingOrder?: CheckoutExistingOrder | null;
+    returnTab: AppTab;
+  } | null>(null);
 
   // Auth modal y formulario
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -234,6 +240,7 @@ export default function App() {
     setSelectedReceiptUrl(null);
     setCourseDetail(null);
     setPendingOrders([]);
+    setCheckoutContext(null);
     setTeacherSubTab('teaching');
     setAdminSubTab('summary');
     setIsWizardOpenInTeacherView(false);
@@ -349,6 +356,12 @@ export default function App() {
       } else if (!isStudent) {
         setActiveTab('teacher-courses');
       }
+    } else if (item.link === 'admin') {
+      if (!isStudent) {
+        const targetSubTab = (item.metadata?.adminTab as AdminSubTab) || 'orders';
+        setAdminSubTab(targetSubTab);
+        setActiveTab('admin');
+      }
     }
   };
 
@@ -360,6 +373,8 @@ export default function App() {
         return 'Catálogo de Cursos';
       case 'course-detail':
         return courseDetail?.title || 'Detalle del Curso';
+      case 'checkout':
+        return 'Checkout y Facturación';
       case 'my-courses':
         return 'Mis Cursos';
       case 'my-certificates':
@@ -595,10 +610,55 @@ export default function App() {
     }
   };
 
+  const openCheckoutForCourse = (
+    courseObj: CheckoutCourse,
+    existingOrder?: CheckoutExistingOrder | null,
+    returnTab: AppTab = 'catalog',
+  ) => {
+    setCheckoutContext({ course: courseObj, existingOrder: existingOrder || null, returnTab });
+    setActiveTab('checkout');
+  };
+
   const handleEnrollOrBuy = async (courseId: number, price: string) => {
     if (!currentUser) {
       setAuthModalOpen(true);
       return;
+    }
+
+    if (Number(price) > 0) {
+      const targetFromDetail = courseDetail && courseDetail.id === courseId ? courseDetail : null;
+      const targetFromCatalog = catalog.find((c) => c.id === courseId) || null;
+      const resolvedCourse = targetFromDetail || targetFromCatalog;
+
+      if (resolvedCourse) {
+        const existingPending = pendingOrders.find((o) => Number(o.courseId) === Number(courseId));
+        openCheckoutForCourse(
+          {
+            id: resolvedCourse.id,
+            title: resolvedCourse.title,
+            slug: resolvedCourse.slug,
+            description: resolvedCourse.description,
+            thumbnailUrl: resolvedCourse.thumbnailUrl,
+            price: String(resolvedCourse.price),
+            currency: resolvedCourse.currency || 'BOB',
+            instructorName: (resolvedCourse as any).instructorName || null,
+          },
+          existingPending
+            ? {
+                id: existingPending.id,
+                courseId: existingPending.courseId,
+                amount: existingPending.amount,
+                currency: existingPending.currency,
+                status: existingPending.status,
+                receiptUrl: existingPending.receiptUrl,
+                billingNit: existingPending.billingNit,
+                billingName: existingPending.billingName,
+              }
+            : null,
+          activeTab === 'course-detail' ? 'course-detail' : 'catalog',
+        );
+        return;
+      }
     }
 
     try {
@@ -620,7 +680,7 @@ export default function App() {
           const order = data.order || data;
           showToast(
             'success',
-            `Orden #${order.id} creada por ${order.amount} ${order.currency}. El pago debe validarse en el panel administrativo.`
+            `Orden #${order.id} creada por ${order.amount} ${order.currency}. Sube tu comprobante en Mis Pagos.`
           );
           await loadMyOrders();
           if (courseDetail) {
@@ -959,11 +1019,18 @@ export default function App() {
               <Play className="w-4 h-4" /> Ya estás inscrito: Entrar al Aula
             </button>
           ) : pendingOrders.some((o) => o.courseId === courseDetail.id) ? (
-            <div className="p-3 bg-amber-950/60 border border-amber-500/40 rounded-xl text-center space-y-1">
-              <span className="text-xs font-bold text-amber-300 block">⚠️ Orden Pendiente de Pago</span>
-              <p className="text-[11px] text-amber-200/80">
-                Un administrador validará tu pago desde el panel para activar tu acceso.
+            <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-center space-y-2">
+              <span className="text-xs font-bold text-amber-900 block">⚠️ Orden Pendiente de Pago</span>
+              <p className="text-[11px] text-amber-800">
+                Envía o actualiza tu comprobante para que un administrador valide tu acceso.
               </p>
+              <button
+                type="button"
+                onClick={() => handleEnrollOrBuy(courseDetail.id, courseDetail.price)}
+                className="w-full py-2 px-3 rounded-xl bg-[#F2412C] hover:bg-[#D93522] text-white text-xs font-bold transition cursor-pointer"
+              >
+                Subir / Ver Comprobante
+              </button>
             </div>
           ) : (
             <button
@@ -1440,6 +1507,25 @@ export default function App() {
               {/* VISTA 2: DETALLE DEL CURSO Y TEMARIO */}
               {activeTab === 'course-detail' && courseDetail && (currentUser.role === 'estudiante' || currentUser.role === 'student') && courseDetailViewContent}
 
+              {/* VISTA: CHECKOUT Y DATOS DE FACTURACIÓN */}
+              {activeTab === 'checkout' && checkoutContext && currentUser && (
+                <CheckoutView
+                  course={checkoutContext.course}
+                  existingOrder={checkoutContext.existingOrder}
+                  currentUser={currentUser}
+                  onBack={() => setActiveTab(checkoutContext.returnTab)}
+                  onSuccessToOrders={() => {
+                    loadMyOrders();
+                    setActiveTab('my-orders');
+                  }}
+                  onBackToCatalog={() => {
+                    loadMyOrders();
+                    setActiveTab('catalog');
+                  }}
+                  showToast={showToast}
+                />
+              )}
+
         {/* VISTA: PANEL DE INICIO POR ROL (ESTUDIANTE / DOCENTE / ADMIN) */}
         {activeTab === 'home' && currentUser && (
           <DashboardHomeView
@@ -1542,6 +1628,7 @@ export default function App() {
                       <tr>
                         <th className="py-3.5 px-4 sm:px-6">Nº Orden</th>
                         <th className="py-3.5 px-4">Curso</th>
+                        <th className="py-3.5 px-4">Facturación</th>
                         <th className="py-3.5 px-4">Monto</th>
                         <th className="py-3.5 px-4">Estado</th>
                         <th className="py-3.5 px-4">Fecha</th>
@@ -1553,6 +1640,7 @@ export default function App() {
                         const isPending = order.status === 'pending';
                         const isPaid = order.status === 'paid' || order.status === 'completed';
                         const isRejected = order.status === 'rejected' || order.status === 'failed';
+                        const catalogMatch = catalog.find((c) => c.id === Number(order.courseId));
 
                         return (
                           <tr key={order.id} className="hover:bg-slate-50/70 transition">
@@ -1563,6 +1651,20 @@ export default function App() {
                               <div className="font-bold text-[#2B2D33] line-clamp-1 max-w-xs">
                                 {order.courseTitle || order.courseSlug || `Curso #${order.courseId}`}
                               </div>
+                            </td>
+                            <td className="py-4 px-4 text-[11px]">
+                              {order.billingNit || order.billingName ? (
+                                <div>
+                                  <p className="font-bold text-[#2B2D33] truncate max-w-[150px]">
+                                    {order.billingName || 'Sin razón social'}
+                                  </p>
+                                  {order.billingNit && (
+                                    <p className="text-[#555861] font-mono">NIT/CI: {order.billingNit}</p>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-[#9EA3AC] italic">Opcional no registrada</span>
+                              )}
                             </td>
                             <td className="py-4 px-4 font-black text-[#2B2D33]">
                               {order.amount} {order.currency || 'BOB'}
@@ -1593,17 +1695,52 @@ export default function App() {
                               {order.createdAt ? new Date(order.createdAt).toLocaleDateString() : '—'}
                             </td>
                             <td className="py-4 px-4 text-center">
-                              {order.receiptUrl ? (
-                                <button
-                                  onClick={() => setSelectedReceiptUrl(order.receiptUrl)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-[#2B2D33] hover:text-white text-[#2B2D33] font-bold text-[11px] border border-[#D1D5DB] transition cursor-pointer"
-                                >
-                                  <ExternalLink className="w-3 h-3" />
-                                  <span>Ver Comprobante</span>
-                                </button>
-                              ) : (
-                                <span className="text-[#9EA3AC] text-[11px] italic">Sin comprobante</span>
-                              )}
+                              <div className="inline-flex items-center gap-2 flex-wrap justify-center">
+                                {order.receiptUrl ? (
+                                  <button
+                                    onClick={() => setSelectedReceiptUrl(order.receiptUrl)}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-[#2B2D33] hover:text-white text-[#2B2D33] font-bold text-[11px] border border-[#D1D5DB] transition cursor-pointer"
+                                  >
+                                    <ExternalLink className="w-3 h-3" />
+                                    <span>Ver Comprobante</span>
+                                  </button>
+                                ) : !isPending ? (
+                                  <span className="text-[#9EA3AC] text-[11px] italic">Sin comprobante</span>
+                                ) : null}
+
+                                {isPending && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openCheckoutForCourse(
+                                        {
+                                          id: Number(order.courseId),
+                                          title: order.courseTitle || `Curso #${order.courseId}`,
+                                          slug: order.courseSlug || catalogMatch?.slug || '',
+                                          description: catalogMatch?.description,
+                                          thumbnailUrl: catalogMatch?.thumbnailUrl,
+                                          price: String(order.amount),
+                                          currency: order.currency || 'BOB',
+                                        },
+                                        {
+                                          id: Number(order.id),
+                                          courseId: Number(order.courseId),
+                                          amount: String(order.amount),
+                                          currency: order.currency || 'BOB',
+                                          status: order.status,
+                                          receiptUrl: order.receiptUrl,
+                                          billingNit: order.billingNit,
+                                          billingName: order.billingName,
+                                        },
+                                        'my-orders',
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F2412C] hover:bg-[#D93522] text-white font-bold text-[11px] transition cursor-pointer"
+                                  >
+                                    <span>{order.receiptUrl ? 'Actualizar' : 'Subir Comprobante'}</span>
+                                  </button>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         );
@@ -2251,11 +2388,19 @@ export default function App() {
               </button>
             </div>
             <div className="bg-[#F8F9FA] rounded-2xl p-4 flex items-center justify-center max-h-[70vh] overflow-auto border border-[#D1D5DB]">
-              <img
-                src={selectedReceiptUrl}
-                alt="Comprobante"
-                className="max-h-[60vh] max-w-full rounded-xl object-contain shadow-sm"
-              />
+              {selectedReceiptUrl.startsWith('data:application/pdf') || /\.pdf(\?|$)/i.test(selectedReceiptUrl) ? (
+                <iframe
+                  src={selectedReceiptUrl}
+                  title="Comprobante PDF"
+                  className="w-full h-[55vh] rounded-xl border border-[#D1D5DB] bg-white"
+                />
+              ) : (
+                <img
+                  src={selectedReceiptUrl}
+                  alt="Comprobante"
+                  className="max-h-[60vh] max-w-full rounded-xl object-contain shadow-sm"
+                />
+              )}
             </div>
             <div className="flex justify-end pt-2">
               <button

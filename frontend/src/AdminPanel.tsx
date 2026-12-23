@@ -17,6 +17,9 @@ import {
   UserPlus,
   BookOpen,
   FileText,
+  QrCode,
+  Save,
+  Upload,
 } from 'lucide-react';
 import { api } from './api';
 import LoadingSkeleton from './LoadingSkeleton';
@@ -56,6 +59,8 @@ interface Order {
   currency: string;
   status: 'pending' | 'paid' | 'failed' | 'refunded' | 'expired';
   receipt_url?: string | null;
+  billing_nit?: string | null;
+  billing_name?: string | null;
   confirmed_by?: number | null;
   confirmed_at?: string | null;
   created_at: string;
@@ -103,7 +108,7 @@ interface PlatformCourse {
 interface AdminPanelProps {
   onClose?: () => void;
   csrfToken?: string;
-  initialTab?: 'summary' | 'orders' | 'videos' | 'users' | 'courses';
+  initialTab?: 'summary' | 'orders' | 'videos' | 'users' | 'courses' | 'payment-settings';
 }
 
 /* ------------------------------------------------------------------ */
@@ -111,7 +116,7 @@ interface AdminPanelProps {
 /* ------------------------------------------------------------------ */
 
 export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
-  const [activeTab, setActiveTab] = useState<'summary' | 'orders' | 'videos' | 'users' | 'courses'>(
+  const [activeTab, setActiveTab] = useState<'summary' | 'orders' | 'videos' | 'users' | 'courses' | 'payment-settings'>(
     initialTab || 'summary'
   );
   const [summary, setSummary] = useState<AdminSummary | null>(null);
@@ -155,6 +160,16 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
   const [newUserPassword, setNewUserPassword] = useState('');
   const [newUserRole, setNewUserRole] = useState<'docente' | 'admin' | 'estudiante'>('docente');
   const [userActionLoading, setUserActionLoading] = useState(false);
+
+  // Configuración de pago (payment_settings)
+  const [psBankName, setPsBankName] = useState('Banco Nacional de Bolivia (BNB)');
+  const [psAccountNumber, setPsAccountNumber] = useState('');
+  const [psAccountHolder, setPsAccountHolder] = useState('');
+  const [psAccountType, setPsAccountType] = useState('Caja de Ahorros (BOB)');
+  const [psQrImageUrl, setPsQrImageUrl] = useState('');
+  const [psDeadlineHours, setPsDeadlineHours] = useState('48');
+  const [psInstructions, setPsInstructions] = useState('');
+  const [savingPaymentSettings, setSavingPaymentSettings] = useState(false);
 
   // Órdenes filtradas
   const filteredOrders = useMemo(() => {
@@ -215,6 +230,20 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
         const res = await api('/api/courses/admin/all');
         if (res.ok) setCoursesList(await res.json());
         else setFetchError('No se pudo cargar el listado de cursos.');
+      } else if (activeTab === 'payment-settings') {
+        const res = await api('/api/orders/payment-settings');
+        if (res.ok) {
+          const data = await res.json();
+          setPsBankName(data.bankName || '');
+          setPsAccountNumber(data.accountNumber || '');
+          setPsAccountHolder(data.accountHolder || '');
+          setPsAccountType(data.accountType || '');
+          setPsQrImageUrl(data.qrImageUrl || '');
+          setPsDeadlineHours(String(data.paymentDeadlineHours ?? 48));
+          setPsInstructions(data.instructions || '');
+        } else {
+          setFetchError('No se pudo cargar la configuración de pago.');
+        }
       }
     } catch (err) {
       console.error(err);
@@ -403,6 +432,52 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
     }
   };
 
+  const handleQrFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setActionMsg({ type: 'error', text: 'El QR debe ser una imagen (PNG, JPG o WEBP).' });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setPsQrImageUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSavePaymentSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingPaymentSettings(true);
+    setActionMsg(null);
+    try {
+      const res = await api('/api/orders/payment-settings', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          bankName: psBankName.trim(),
+          accountNumber: psAccountNumber.trim(),
+          accountHolder: psAccountHolder.trim(),
+          accountType: psAccountType.trim(),
+          qrImageUrl: psQrImageUrl.trim() || null,
+          paymentDeadlineHours: parseInt(psDeadlineHours, 10) || 48,
+          instructions: psInstructions.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Error al guardar los datos de pago');
+      setActionMsg({
+        type: 'success',
+        text: 'Datos de pago, QR e instrucciones actualizados correctamente.',
+      });
+    } catch (err: any) {
+      setActionMsg({ type: 'error', text: err.message });
+    } finally {
+      setSavingPaymentSettings(false);
+    }
+  };
+
   /* ------------------------------------------------------------------ */
   /* KPI Cards                                                            */
   /* ------------------------------------------------------------------ */
@@ -436,6 +511,7 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
     { key: 'videos', label: 'Videos', icon: Video },
     { key: 'users', label: 'Usuarios', icon: Users },
     { key: 'courses', label: 'Cursos', icon: BookOpen },
+    { key: 'payment-settings', label: 'Datos de Pago', icon: QrCode },
   ] as const;
 
   /* ------------------------------------------------------------------ */
@@ -667,6 +743,7 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
                   <th className="pb-3 px-3">ID</th>
                   <th className="pb-3 px-3">Estudiante</th>
                   <th className="pb-3 px-3">Curso</th>
+                  <th className="pb-3 px-3">Facturación</th>
                   <th className="pb-3 px-3">Monto</th>
                   <th className="pb-3 px-3">Estado</th>
                   <th className="pb-3 px-3">Fecha</th>
@@ -690,6 +767,20 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
                         )}
                       </td>
                       <td className="py-4 px-3">{ord.course_title ?? `Curso #${ord.course_id}`}</td>
+                      <td className="py-4 px-3 text-[11px]">
+                        {ord.billing_nit || ord.billing_name ? (
+                          <div>
+                            <p className="font-bold text-[#2B2D33] truncate max-w-[140px]">
+                              {ord.billing_name || 'Sin razón social'}
+                            </p>
+                            {ord.billing_nit && (
+                              <p className="text-[#636870] font-mono">NIT/CI: {ord.billing_nit}</p>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-[#9EA3AC] italic">Sin datos</span>
+                        )}
+                      </td>
                       <td className="py-4 px-3 font-bold text-[#2B2D33]">{ord.amount} {ord.currency}</td>
                       <td className="py-4 px-3">
                         <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-bold text-[11px] border ${statusClasses(ord.status)}`}>
@@ -1073,6 +1164,176 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
       )}
 
       {/* ============================================================ */}
+      {/* TAB CONFIGURACIÓN DE PAGOS (CUENTA / QR / PLAZO)              */}
+      {/* ============================================================ */}
+      {activeTab === 'payment-settings' && (
+        <div className="bg-white rounded-[2rem] border border-[#D1D5DB] p-6 sm:p-8 shadow-sm">
+          <div className="flex items-center justify-between gap-4 mb-6">
+            <div>
+              <h2 className="text-lg font-black text-[#2B2D33]">Configuración de Cobros e Instrucciones</h2>
+              <p className="text-xs font-medium text-[#636870] mt-0.5">
+                Estos datos se muestran a los estudiantes en el checkout al comprar un curso de pago
+              </p>
+            </div>
+          </div>
+
+          {loading ? (
+            <LoadingSkeleton variant="cards" count={2} />
+          ) : fetchError ? (
+            <ErrorState
+              compact
+              title="No se pudo cargar la configuración de pago"
+              message={fetchError}
+              onRetry={fetchData}
+            />
+          ) : (
+            <form onSubmit={handleSavePaymentSettings} className="space-y-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                <div>
+                  <label className="block font-bold text-[#2B2D33] mb-1.5">Banco / Entidad Financiera *</label>
+                  <input
+                    type="text"
+                    required
+                    value={psBankName}
+                    onChange={(e) => setPsBankName(e.target.value)}
+                    placeholder="Ej. Banco Nacional de Bolivia (BNB)"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8F9FA] border border-[#D1D5DB] text-[#2B2D33] focus:outline-none focus:ring-2 focus:ring-[#F2412C] focus:bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-[#2B2D33] mb-1.5">Número de Cuenta *</label>
+                  <input
+                    type="text"
+                    required
+                    value={psAccountNumber}
+                    onChange={(e) => setPsAccountNumber(e.target.value)}
+                    placeholder="Ej. 1000-234567-89"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8F9FA] border border-[#D1D5DB] font-mono text-[#2B2D33] focus:outline-none focus:ring-2 focus:ring-[#F2412C] focus:bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-[#2B2D33] mb-1.5">Titular de la Cuenta *</label>
+                  <input
+                    type="text"
+                    required
+                    value={psAccountHolder}
+                    onChange={(e) => setPsAccountHolder(e.target.value)}
+                    placeholder="Ej. EducaSuite 360 S.R.L."
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8F9FA] border border-[#D1D5DB] text-[#2B2D33] focus:outline-none focus:ring-2 focus:ring-[#F2412C] focus:bg-white"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-bold text-[#2B2D33] mb-1.5">Tipo / Moneda *</label>
+                    <input
+                      type="text"
+                      required
+                      value={psAccountType}
+                      onChange={(e) => setPsAccountType(e.target.value)}
+                      placeholder="Caja de Ahorros (BOB)"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8F9FA] border border-[#D1D5DB] text-[#2B2D33] focus:outline-none focus:ring-2 focus:ring-[#F2412C] focus:bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[#2B2D33] mb-1.5">Plazo (horas) *</label>
+                    <input
+                      type="number"
+                      required
+                      min={1}
+                      max={720}
+                      value={psDeadlineHours}
+                      onChange={(e) => setPsDeadlineHours(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8F9FA] border border-[#D1D5DB] text-[#2B2D33] font-bold focus:outline-none focus:ring-2 focus:ring-[#F2412C] focus:bg-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
+                <div className="md:col-span-8 space-y-4 text-xs">
+                  <div>
+                    <label className="block font-bold text-[#2B2D33] mb-1.5">Instrucciones para el estudiante *</label>
+                    <textarea
+                      rows={4}
+                      required
+                      value={psInstructions}
+                      onChange={(e) => setPsInstructions(e.target.value)}
+                      placeholder="Indica pasos de transferencia, horario de verificación o canales de soporte..."
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8F9FA] border border-[#D1D5DB] text-[#2B2D33] focus:outline-none focus:ring-2 focus:ring-[#F2412C] focus:bg-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-[#2B2D33] mb-1.5">
+                      Imagen del Código QR (URL o subir archivo)
+                    </label>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        value={psQrImageUrl}
+                        onChange={(e) => setPsQrImageUrl(e.target.value)}
+                        placeholder="https://... o sube una imagen de QR"
+                        className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#F8F9FA] border border-[#D1D5DB] text-[#2B2D33] focus:outline-none focus:ring-2 focus:ring-[#F2412C] focus:bg-white"
+                      />
+                      <label className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#E4E6EA] hover:bg-[#D1D5DB] text-[#2B2D33] font-bold cursor-pointer transition shrink-0">
+                        <Upload className="w-4 h-4 text-[#F2412C]" />
+                        <span>Subir QR</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/gif"
+                          onChange={handleQrFileChange}
+                          className="hidden"
+                        />
+                      </label>
+                      {psQrImageUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setPsQrImageUrl('')}
+                          className="px-3 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold transition cursor-pointer shrink-0"
+                        >
+                          Quitar
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="md:col-span-4 bg-[#F8F9FA] border border-[#E4E6EA] rounded-2xl p-4 flex flex-col items-center justify-center text-center min-h-[180px]">
+                  {psQrImageUrl ? (
+                    <>
+                      <img
+                        src={psQrImageUrl}
+                        alt="Vista previa QR"
+                        className="w-36 h-36 object-contain rounded-xl bg-white border border-[#D1D5DB] p-2"
+                      />
+                      <span className="text-[11px] font-bold text-[#636870] mt-2">Vista previa del QR</span>
+                    </>
+                  ) : (
+                    <div className="text-[#9EA3AC] space-y-1.5">
+                      <QrCode className="w-8 h-8 mx-auto" />
+                      <p className="text-xs font-bold">Sin QR configurado</p>
+                      <p className="text-[11px]">Opcional: pega un enlace o sube la imagen del QR</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex justify-end pt-2 border-t border-[#E4E6EA]">
+                <button
+                  type="submit"
+                  disabled={savingPaymentSettings}
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-[#F2412C] hover:bg-[#d4321e] text-white text-xs font-black shadow-md shadow-[#F2412C]/20 transition cursor-pointer disabled:opacity-50"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>{savingPaymentSettings ? 'Guardando...' : 'Guardar Datos de Pago'}</span>
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      )}
+
+      {/* ============================================================ */}
       {/* MODAL DETALLE DE ORDEN                                        */}
       {/* ============================================================ */}
       {selectedOrder && (
@@ -1131,6 +1392,19 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
               </div>
             </div>
 
+            {/* Datos de facturación */}
+            {(selectedOrder.billing_nit || selectedOrder.billing_name) && (
+              <div className="p-4 bg-[#F8F9FA] rounded-2xl border border-[#D1D5DB] text-xs space-y-1">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#636870]">Datos de Facturación</p>
+                <p className="text-[#2B2D33]">
+                  <strong>Razón Social:</strong> {selectedOrder.billing_name || '—'}
+                </p>
+                <p className="text-[#2B2D33]">
+                  <strong>NIT / CI:</strong> <span className="font-mono">{selectedOrder.billing_nit || '—'}</span>
+                </p>
+              </div>
+            )}
+
             {/* Comprobante */}
             <div>
               <div className="flex items-center gap-2 mb-2">
@@ -1138,15 +1412,29 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
                 <span className="text-xs font-bold text-[#636870] uppercase tracking-wider">Comprobante</span>
               </div>
               {selectedOrder.receipt_url ? (
-                <div className="p-3 bg-[#E4E6EA] rounded-xl border border-[#D1D5DB]">
-                  <p className="text-xs font-mono text-[#50545C] break-all mb-2">{selectedOrder.receipt_url}</p>
+                <div className="p-3 bg-[#E4E6EA] rounded-xl border border-[#D1D5DB] space-y-2.5">
+                  {(selectedOrder.receipt_url.startsWith('data:image/') ||
+                    /\.(png|jpe?g|webp|gif)(\?|$)/i.test(selectedOrder.receipt_url)) && (
+                    <div className="bg-white rounded-xl p-2 border border-[#D1D5DB] flex justify-center">
+                      <img
+                        src={selectedOrder.receipt_url}
+                        alt="Comprobante adjunto"
+                        className="max-h-56 rounded-lg object-contain"
+                      />
+                    </div>
+                  )}
+                  {!selectedOrder.receipt_url.startsWith('data:') && (
+                    <p className="text-xs font-mono text-[#50545C] break-all">{selectedOrder.receipt_url}</p>
+                  )}
                   <a
                     href={selectedOrder.receipt_url}
                     target="_blank"
                     rel="noreferrer"
+                    download={selectedOrder.receipt_url.startsWith('data:') ? `comprobante-orden-${selectedOrder.id}` : undefined}
                     className="inline-flex items-center gap-1.5 text-xs font-bold text-[#F2412C] hover:underline"
                   >
-                    <ExternalLink className="w-3.5 h-3.5" /> Abrir comprobante
+                    <ExternalLink className="w-3.5 h-3.5" />{' '}
+                    {selectedOrder.receipt_url.startsWith('data:') ? 'Descargar / abrir comprobante' : 'Abrir comprobante'}
                   </a>
                 </div>
               ) : (

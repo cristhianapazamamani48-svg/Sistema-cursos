@@ -15,6 +15,10 @@ import { OrdersService } from './orders.service';
 import {
   CreateOrderDto,
   createOrderSchema,
+  SubmitOrderReceiptDto,
+  submitOrderReceiptSchema,
+  UpdatePaymentSettingsDto,
+  updatePaymentSettingsSchema,
   ConfirmManualPaymentDto,
   confirmManualPaymentSchema,
   WebhookPaymentDto,
@@ -53,6 +57,46 @@ export class OrdersController {
   @UseGuards(SessionGuard)
   async findMyOrders(@CurrentUser() user: User) {
     return this.ordersService.findUserOrders(user.id);
+  }
+
+  // 2b. Obtener configuración / instrucciones de pago (usuarios autenticados)
+  @Get('payment-settings')
+  @UseGuards(SessionGuard)
+  async getPaymentSettings() {
+    return this.ordersService.getPaymentSettings();
+  }
+
+  // 2c. Actualizar configuración de pago (Admin / Superadmin)
+  @Patch('payment-settings')
+  @UseGuards(SessionGuard, RolesGuard)
+  @Roles('admin', 'superadmin')
+  async updatePaymentSettings(@Body() body: unknown, @CurrentUser() admin: User) {
+    const parseResult = updatePaymentSettingsSchema.safeParse(body);
+    if (!parseResult.success) {
+      throw new BadRequestException({
+        message: 'Datos de configuración de pago inválidos',
+        errors: parseResult.error.format(),
+      });
+    }
+    return this.ordersService.updatePaymentSettings(admin.id, parseResult.data);
+  }
+
+  // 2d. Subir comprobante y datos de facturación a una orden pendiente propia
+  @Patch(':id/receipt')
+  @UseGuards(SessionGuard)
+  async submitReceipt(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: unknown,
+    @CurrentUser() user: User,
+  ) {
+    const parseResult = submitOrderReceiptSchema.safeParse(body);
+    if (!parseResult.success) {
+      throw new BadRequestException({
+        message: 'Comprobante o datos de facturación inválidos',
+        errors: parseResult.error.format(),
+      });
+    }
+    return this.ordersService.submitOrderReceipt(id, user.id, parseResult.data);
   }
 
   // 3. Confirmar pago manual con comprobante (Admin / Superadmin)
