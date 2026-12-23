@@ -848,6 +848,192 @@ export class OrdersService {
   }
 
   /**
+   * Libro de ventas para administración con filtros por fecha, curso y estado, más totales
+   */
+  async getSalesBook(filters: {
+    from?: string;
+    to?: string;
+    courseId?: number;
+    status?: string;
+  }) {
+    const conditions: string[] = [];
+    const params: any[] = [];
+
+    const allowedStatuses = ['all', 'paid', 'pending', 'failed', 'refunded', 'expired'];
+    const normalizedStatus =
+      filters.status && allowedStatuses.includes(filters.status) ? filters.status : 'paid';
+
+    if (normalizedStatus !== 'all') {
+      params.push(normalizedStatus);
+      conditions.push(`o.status = $${params.length}`);
+    }
+
+    if (filters.from && /^\d{4}-\d{2}-\d{2}$/.test(filters.from)) {
+      params.push(filters.from);
+      conditions.push(`COALESCE(o.confirmed_at, o.created_at) >= ($${params.length}::date)::timestamptz`);
+    }
+
+    if (filters.to && /^\d{4}-\d{2}-\d{2}$/.test(filters.to)) {
+      params.push(filters.to);
+      conditions.push(
+        `COALESCE(o.confirmed_at, o.created_at) < (($${params.length}::date + INTERVAL '1 day'))::timestamptz`,
+      );
+    }
+
+    if (filters.courseId && Number.isFinite(filters.courseId) && filters.courseId > 0) {
+      params.push(Number(filters.courseId));
+      conditions.push(`o.course_id = $${params.length}`);
+    }
+
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
+    const [rowsRes, coursesRes] = await Promise.all([
+      this.pool.query(
+        `SELECT
+           o.id,
+           o.sale_number as "saleNumber",
+           COALESCE(o.confirmed_at, o.created_at) as "saleDate",
+           o.user_id as "userId",
+           u.full_name as "studentName",
+           u.email as "studentEmail",
+           o.billing_nit as "billingNit",
+           o.billing_name as "billingName",
+           o.course_id as "courseId",
+           c.title as "courseTitle",
+           o.amount,
+           o.currency,
+           o.status
+         FROM orders o
+         LEFT JOIN users u ON u.id = o.user_id
+         LEFT JOIN courses c ON c.id = o.course_id
+         ${whereClause}
+         ORDER BY COALESCE(o.confirmed_at, o.created_at) DESC, o.id DESC
+         LIMIT 1000;`,
+        params,
+      ),
+      this.pool.query(
+        `SELECT id, title
+           FROM courses
+          ORDER BY title ASC;`,
+      ),
+    ]);
+
+    const items = rowsRes.rows.map((r) => {
+      const saleNum = r.saleNumber != null ? Number(r.saleNumber) : null;
+      return {
+        id: Number(r.id),
+        saleNumber: saleNum,
+        formattedSaleNumber: saleNum != null ? `VTA-${String(saleNum).padStart(6, '0')}` : '—',
+        saleDate: r.saleDate,
+        userId: Number(r.userId),
+        studentName: r.studentName?.trim() || r.studentEmail?.split('@')[0] || `Usuario #${r.userId}`,
+        studentEmail: r.studentEmail || '',
+        billingNit: r.billingNit || '',
+        billingName: r.billingName || '',
+        courseId: Number(r.courseId),
+        courseTitle: r.courseTitle || `Curso #${r.courseId}`,
+        amount: Number(r.amount) || 0,
+        currency: r.currency || 'BOB',
+        status: r.status,
+      };
+    });
+
+    const totalsByCurrency: Record<string, number> = {};
+    let paidCount = 0;
+    let totalAmountAll = 0;
+
+    for (const item of items) {
+      if (item.status === 'paid') {
+        paidCount += 1;
+      }
+      if (item.status !== 'failed') {
+        totalsByCurrency[item.currency] = (totalsByCurrency[item.currency] || 0) + item.amount;
+        totalAmountAll += item.amount;
+      }
+    }
+
+    return {
+      items,
+      totals: {
+        totalCount: items.length,
+        paidCount,
+        totalAmountBob: totalsByCurrency['BOB'] || 0,
+        totalAmountUsd: totalsByCurrency['USD'] || 0,
+        totalAmountAll,
+        totalsByCurrency,
+      },
+      courses: coursesRes.rows.map((c) => ({
+        id: Number(c.id),
+        title: c.title,
+      })),
+    };
+  }
+
+  /**
+   * Exportación a CSV del libro de ventas (fecha, nº de venta, estudiante, NIT, razón social, curso, monto y estado)
+   */
+  async getSalesBookCsv(filters: {
+    from?: string;
+    to?: string;
+    courseId?: number;
+    status?: string;
+  }): Promise<string> {
+    const { items } = await this.getSalesBook(filters);
+
+    const statusLabelMap: Record<string, string> = {
+      paid: 'Pagado',
+      pending: 'Pendiente',
+      failed: 'Rechazado',
+      refunded: 'Reembolsado',
+      expired: 'Expirado',
+    };
+
+    const escapeCsv = (value: unknown): string => {
+      const str = value == null ? '' : String(value);
+      const safe = /^[=+\-@]/.test(str) ? `'${str}` : str;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
+
+    const headers = [
+      'Fecha',
+      'N° de Venta',
+      'Estudiante',
+      'NIT',
+      'Razón Social',
+      'Curso',
+      'Monto',
+      'Estado',
+    ];
+
+    const lines = [headers.map(escapeCsv).join(',')];
+
+    for (const item of items) {
+      const formattedDate = item.saleDate
+        ? new Date(item.saleDate).toISOString().slice(0, 10)
+        : '';
+      const formattedAmount = `${item.amount.toFixed(2)} ${item.currency}`;
+      const statusLabel = statusLabelMap[item.status] || item.status;
+
+      lines.push(
+        [
+          formattedDate,
+          item.formattedSaleNumber,
+          item.studentName,
+          item.billingNit,
+          item.billingName,
+          item.courseTitle,
+          formattedAmount,
+          statusLabel,
+        ]
+          .map(escapeCsv)
+          .join(','),
+      );
+    }
+
+    return lines.join('\r\n');
+  }
+
+  /**
    * Listar todas las órdenes para administración, con datos de estudiante y curso
    */
   async findAllOrdersAdmin() {

@@ -5,12 +5,15 @@ import {
   Patch,
   Param,
   Body,
+  Query,
+  Res,
   UseGuards,
   ParseIntPipe,
   BadRequestException,
   HttpException,
   HttpStatus,
 } from '@nestjs/common';
+import { Response } from 'express';
 import { OrdersService } from './orders.service';
 import {
   CreateOrderDto,
@@ -152,6 +155,48 @@ export class OrdersController {
   @Roles('admin', 'superadmin')
   async findAllOrdersAdmin() {
     return this.ordersService.findAllOrdersAdmin();
+  }
+
+  // 5b. Libro de ventas filtrado con totales (Solo Admin / Superadmin)
+  @Get('admin/sales-book')
+  @UseGuards(SessionGuard, RolesGuard)
+  @Roles('admin', 'superadmin')
+  async getSalesBook(
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('courseId') courseId?: string,
+    @Query('status') status?: string,
+  ) {
+    return this.ordersService.getSalesBook({
+      from,
+      to,
+      courseId: courseId ? Number(courseId) : undefined,
+      status,
+    });
+  }
+
+  // 5c. Exportación a CSV del libro de ventas (Solo Admin / Superadmin)
+  @Get('admin/sales-book/csv')
+  @UseGuards(SessionGuard, RolesGuard)
+  @Roles('admin', 'superadmin')
+  async exportSalesBookCsv(
+    @Res() res: Response,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('courseId') courseId?: string,
+    @Query('status') status?: string,
+  ) {
+    const csv = await this.ordersService.getSalesBookCsv({
+      from,
+      to,
+      courseId: courseId ? Number(courseId) : undefined,
+      status,
+    });
+
+    const today = new Date().toISOString().slice(0, 10);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="libro-ventas-${today}.csv"`);
+    res.send('\uFEFF' + csv);
   }
 
   // 6. Rechazar orden pendiente (Admin / Superadmin)

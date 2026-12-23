@@ -20,11 +20,16 @@ import {
   QrCode,
   Save,
   Upload,
+  FileSpreadsheet,
+  Download,
+  Calendar,
+  Receipt,
 } from 'lucide-react';
 import { api } from './api';
 import LoadingSkeleton from './LoadingSkeleton';
 import EmptyState from './EmptyState';
 import ErrorState from './ErrorState';
+import SaleReceiptModal from './SaleReceiptModal';
 
 /* ------------------------------------------------------------------ */
 /* Interfaces                                                           */
@@ -106,10 +111,40 @@ interface PlatformCourse {
   createdAt: string;
 }
 
+interface SalesBookItem {
+  id: number;
+  saleNumber: number | null;
+  formattedSaleNumber: string;
+  saleDate: string;
+  userId: number;
+  studentName: string;
+  studentEmail: string;
+  billingNit: string;
+  billingName: string;
+  courseId: number;
+  courseTitle: string;
+  amount: number;
+  currency: string;
+  status: 'pending' | 'paid' | 'failed' | 'refunded' | 'expired';
+}
+
+interface SalesBookResponse {
+  items: SalesBookItem[];
+  totals: {
+    totalCount: number;
+    paidCount: number;
+    totalAmountBob: number;
+    totalAmountUsd: number;
+    totalAmountAll: number;
+    totalsByCurrency: Record<string, number>;
+  };
+  courses: { id: number; title: string }[];
+}
+
 interface AdminPanelProps {
   onClose?: () => void;
   csrfToken?: string;
-  initialTab?: 'summary' | 'orders' | 'videos' | 'users' | 'courses' | 'payment-settings';
+  initialTab?: 'summary' | 'orders' | 'sales-book' | 'videos' | 'users' | 'courses' | 'payment-settings';
 }
 
 /* ------------------------------------------------------------------ */
@@ -117,7 +152,7 @@ interface AdminPanelProps {
 /* ------------------------------------------------------------------ */
 
 export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
-  const [activeTab, setActiveTab] = useState<'summary' | 'orders' | 'videos' | 'users' | 'courses' | 'payment-settings'>(
+  const [activeTab, setActiveTab] = useState<'summary' | 'orders' | 'sales-book' | 'videos' | 'users' | 'courses' | 'payment-settings'>(
     initialTab || 'summary'
   );
   const [summary, setSummary] = useState<AdminSummary | null>(null);
@@ -172,6 +207,15 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
   const [psInstructions, setPsInstructions] = useState('');
   const [savingPaymentSettings, setSavingPaymentSettings] = useState(false);
 
+  // Libro de Ventas
+  const [salesBook, setSalesBook] = useState<SalesBookResponse | null>(null);
+  const [salesFrom, setSalesFrom] = useState('');
+  const [salesTo, setSalesTo] = useState('');
+  const [salesCourseId, setSalesCourseId] = useState('');
+  const [salesStatus, setSalesStatus] = useState<'paid' | 'all' | 'refunded' | 'pending' | 'failed'>('paid');
+  const [exportingCsv, setExportingCsv] = useState(false);
+  const [receiptModalOrderId, setReceiptModalOrderId] = useState<number | null>(null);
+
   // Órdenes filtradas
   const filteredOrders = useMemo(() => {
     if (orderFilter === 'all') return orders;
@@ -188,9 +232,47 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
   /* ---- Carga de datos --------------------------------------------- */
   useEffect(() => { loadSummary(); }, []);
 
+  const buildSalesQueryParams = () => {
+    const params = new URLSearchParams();
+    if (salesFrom) params.append('from', salesFrom);
+    if (salesTo) params.append('to', salesTo);
+    if (salesCourseId) params.append('courseId', salesCourseId);
+    if (salesStatus) params.append('status', salesStatus);
+    return params.toString();
+  };
+
+  const loadSalesBook = async () => {
+    setLoading(true);
+    setFetchError(null);
+    try {
+      const qs = buildSalesQueryParams();
+      const res = await api(`/api/orders/admin/sales-book${qs ? `?${qs}` : ''}`);
+      if (res.ok) {
+        setSalesBook(await res.json());
+      } else {
+        setFetchError('No se pudo cargar el libro de ventas.');
+      }
+    } catch (err) {
+      console.error(err);
+      setFetchError('No pudimos conectar con el servidor para obtener el libro de ventas.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    if (activeTab !== 'summary') fetchData();
+    if (activeTab === 'sales-book') {
+      loadSalesBook();
+    } else if (activeTab !== 'summary') {
+      fetchData();
+    }
   }, [activeTab]);
+
+  useEffect(() => {
+    if (activeTab === 'sales-book') {
+      loadSalesBook();
+    }
+  }, [salesFrom, salesTo, salesCourseId, salesStatus]);
 
   const loadSummary = async () => {
     setSummaryLoading(true);
@@ -256,7 +338,33 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
 
   const handleRefresh = () => {
     if (activeTab === 'summary') loadSummary();
+    else if (activeTab === 'sales-book') loadSalesBook();
     else fetchData();
+  };
+
+  const handleExportSalesCsv = async () => {
+    setExportingCsv(true);
+    setActionMsg(null);
+    try {
+      const qs = buildSalesQueryParams();
+      const res = await api(`/api/orders/admin/sales-book/csv${qs ? `?${qs}` : ''}`);
+      if (!res.ok) throw new Error('No se pudo exportar el libro de ventas en CSV');
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const today = new Date().toISOString().slice(0, 10);
+      a.href = url;
+      a.download = `libro-ventas-${today}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+      setActionMsg({ type: 'success', text: 'Libro de ventas exportado correctamente en CSV.' });
+    } catch (err: any) {
+      setActionMsg({ type: 'error', text: err?.message || 'Error al exportar CSV' });
+    } finally {
+      setExportingCsv(false);
+    }
   };
 
   /* ---- Acciones órdenes ------------------------------------------- */
@@ -509,6 +617,7 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
   const tabs = [
     { key: 'summary', label: 'Resumen', icon: LayoutDashboard },
     { key: 'orders', label: 'Pagos', icon: CreditCard },
+    { key: 'sales-book', label: 'Libro de Ventas', icon: FileSpreadsheet },
     { key: 'videos', label: 'Videos', icon: Video },
     { key: 'users', label: 'Usuarios', icon: Users },
     { key: 'courses', label: 'Cursos', icon: BookOpen },
@@ -636,6 +745,7 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {[
                 { tab: 'orders' as const, icon: CreditCard, title: 'Gestionar Pagos', desc: 'Aprobar o rechazar órdenes' },
+                { tab: 'sales-book' as const, icon: FileSpreadsheet, title: 'Libro de Ventas', desc: 'Filtrar ventas y exportar CSV' },
                 { tab: 'videos' as const, icon: Video, title: 'Revisar Videos', desc: 'Aprobar o rechazar videos' },
                 { tab: 'users' as const, icon: Users, title: 'Gestionar Usuarios', desc: 'Usuarios registrados en el sistema' },
                 { tab: 'courses' as const, icon: BookOpen, title: 'Gestionar Cursos', desc: 'Cursos creados en la plataforma' },
@@ -808,6 +918,268 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
             </table>
           </div>
           )}
+        </div>
+      )}
+
+      {/* ============================================================ */}
+      {/* TAB LIBRO DE VENTAS                                           */}
+      {/* ============================================================ */}
+      {activeTab === 'sales-book' && (
+        <div className="space-y-6">
+          {/* Tarjetas de totales */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="bg-white rounded-3xl border border-[#D1D5DB] p-5 shadow-xs">
+              <span className="text-[10px] font-black uppercase tracking-wider text-[#636870]">
+                Registros en vista
+              </span>
+              <p className="text-2xl font-black text-[#2B2D33] mt-1">
+                {salesBook?.totals.totalCount ?? 0}
+              </p>
+              <p className="text-[11px] text-[#9EA3AC] mt-0.5">
+                {salesBook?.totals.paidCount ?? 0} ventas pagadas confirmadas
+              </p>
+            </div>
+
+            <div className="bg-white rounded-3xl border border-[#D1D5DB] p-5 shadow-xs">
+              <span className="text-[10px] font-black uppercase tracking-wider text-[#636870]">
+                Total recaudado (BOB)
+              </span>
+              <p className="text-2xl font-black text-[#F2412C] mt-1">
+                {(salesBook?.totals.totalAmountBob ?? 0).toLocaleString('es-BO', {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}{' '}
+                BOB
+              </p>
+              <p className="text-[11px] text-[#9EA3AC] mt-0.5">Según filtros aplicados</p>
+            </div>
+
+            <div className="bg-white rounded-3xl border border-[#D1D5DB] p-5 shadow-xs flex flex-col justify-between">
+              <div>
+                <span className="text-[10px] font-black uppercase tracking-wider text-[#636870]">
+                  Total otras monedas (USD)
+                </span>
+                <p className="text-2xl font-black text-[#2B2D33] mt-1">
+                  {(salesBook?.totals.totalAmountUsd ?? 0).toLocaleString('es-BO', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}{' '}
+                  USD
+                </p>
+              </div>
+              <p className="text-[11px] text-[#9EA3AC] mt-0.5">Excluye órdenes rechazadas</p>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-[2rem] border border-[#D1D5DB] p-6 shadow-sm space-y-5">
+            {/* Encabezado + Exportación CSV */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h2 className="text-lg font-black text-[#2B2D33]">Libro de Ventas</h2>
+                <p className="text-xs font-medium text-[#636870] mt-0.5">
+                  Registro histórico de ventas con filtros por fecha, curso y estado, y exportación a CSV
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleExportSalesCsv}
+                disabled={exportingCsv || loading}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-black shadow-sm transition cursor-pointer self-start sm:self-auto"
+              >
+                <Download className="w-4 h-4" />
+                <span>{exportingCsv ? 'Exportando...' : 'Exportar CSV'}</span>
+              </button>
+            </div>
+
+            {/* Filtros */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 p-4 rounded-2xl bg-[#F8F9FA] border border-[#E4E6EA] text-xs">
+              <div>
+                <label className="block text-[10px] font-black uppercase tracking-wider text-[#636870] mb-1">
+                  Desde fecha
+                </label>
+                <div className="relative">
+                  <Calendar className="w-3.5 h-3.5 text-[#9EA3AC] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="date"
+                    value={salesFrom}
+                    onChange={(e) => setSalesFrom(e.target.value)}
+                    className="w-full pl-8 pr-2.5 py-2 rounded-xl bg-white border border-[#D1D5DB] text-[#2B2D33] font-semibold focus:outline-none focus:border-[#F2412C]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-black uppercase tracking-wider text-[#636870] mb-1">
+                  Hasta fecha
+                </label>
+                <div className="relative">
+                  <Calendar className="w-3.5 h-3.5 text-[#9EA3AC] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="date"
+                    value={salesTo}
+                    onChange={(e) => setSalesTo(e.target.value)}
+                    className="w-full pl-8 pr-2.5 py-2 rounded-xl bg-white border border-[#D1D5DB] text-[#2B2D33] font-semibold focus:outline-none focus:border-[#F2412C]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-black uppercase tracking-wider text-[#636870] mb-1">
+                  Curso
+                </label>
+                <select
+                  value={salesCourseId}
+                  onChange={(e) => setSalesCourseId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-white border border-[#D1D5DB] text-[#2B2D33] font-semibold focus:outline-none focus:border-[#F2412C]"
+                >
+                  <option value="">Todos los cursos</option>
+                  {(salesBook?.courses || []).map((c) => (
+                    <option key={c.id} value={String(c.id)}>
+                      {c.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-black uppercase tracking-wider text-[#636870] mb-1">
+                  Estado
+                </label>
+                <select
+                  value={salesStatus}
+                  onChange={(e) => setSalesStatus(e.target.value as any)}
+                  className="w-full px-3 py-2 rounded-xl bg-white border border-[#D1D5DB] text-[#2B2D33] font-semibold focus:outline-none focus:border-[#F2412C]"
+                >
+                  <option value="paid">Pagado</option>
+                  <option value="all">Todos los estados</option>
+                  <option value="refunded">Reembolsado</option>
+                  <option value="pending">Pendiente</option>
+                  <option value="failed">Rechazado</option>
+                </select>
+              </div>
+
+              <div className="flex items-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSalesFrom('');
+                    setSalesTo('');
+                    setSalesCourseId('');
+                    setSalesStatus('paid');
+                  }}
+                  className="w-full py-2 px-3 rounded-xl bg-white hover:bg-[#E4E6EA] border border-[#D1D5DB] text-[#2B2D33] font-bold transition cursor-pointer"
+                >
+                  Limpiar filtros
+                </button>
+              </div>
+            </div>
+
+            {/* Tabla / Skeleton / Error / Estado Vacío */}
+            {loading ? (
+              <LoadingSkeleton variant="table" count={5} className="border-none shadow-none px-0" />
+            ) : fetchError ? (
+              <ErrorState
+                compact
+                title="No se pudo cargar el libro de ventas"
+                message={fetchError}
+                onRetry={loadSalesBook}
+                className="border-none shadow-none"
+              />
+            ) : !salesBook || salesBook.items.length === 0 ? (
+              <EmptyState
+                compact
+                icon={<FileSpreadsheet className="w-6 h-6" />}
+                title="Sin ventas para los filtros seleccionados"
+                description="Ajusta el rango de fechas, el curso o el estado para visualizar registros."
+                action={{
+                  label: 'Restablecer filtros',
+                  variant: 'secondary',
+                  onClick: () => {
+                    setSalesFrom('');
+                    setSalesTo('');
+                    setSalesCourseId('');
+                    setSalesStatus('paid');
+                  },
+                }}
+                className="border-none shadow-none"
+              />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[#E4E6EA] text-[#9EA3AC] uppercase tracking-wider font-bold text-[10px]">
+                      <th className="pb-3 px-3">Fecha</th>
+                      <th className="pb-3 px-3">N° Venta</th>
+                      <th className="pb-3 px-3">Estudiante</th>
+                      <th className="pb-3 px-3">NIT / CI</th>
+                      <th className="pb-3 px-3">Razón Social</th>
+                      <th className="pb-3 px-3">Curso</th>
+                      <th className="pb-3 px-3 text-right">Monto</th>
+                      <th className="pb-3 px-3">Estado</th>
+                      <th className="pb-3 px-3 text-center">Recibo</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E4E6EA] font-medium text-[#2B2D33]">
+                    {salesBook.items.map((item) => (
+                      <tr key={item.id} className="hover:bg-[#E4E6EA]/35 transition">
+                        <td className="py-3.5 px-3 text-[#636870] whitespace-nowrap">
+                          {item.saleDate ? new Date(item.saleDate).toLocaleDateString('es-BO') : '—'}
+                        </td>
+                        <td className="py-3.5 px-3 font-mono font-bold text-[#2B2D33] whitespace-nowrap">
+                          {item.formattedSaleNumber}
+                        </td>
+                        <td className="py-3.5 px-3">
+                          <p className="font-bold text-[#2B2D33]">{item.studentName}</p>
+                          {item.studentEmail && (
+                            <p className="text-[11px] text-[#9EA3AC]">{item.studentEmail}</p>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-3 font-mono text-[11px] text-[#50545C]">
+                          {item.billingNit || '—'}
+                        </td>
+                        <td className="py-3.5 px-3 text-[11px] text-[#2B2D33]">
+                          {item.billingName || '—'}
+                        </td>
+                        <td className="py-3.5 px-3 font-semibold text-[#2B2D33] max-w-[200px] truncate">
+                          {item.courseTitle}
+                        </td>
+                        <td className="py-3.5 px-3 text-right font-black text-[#2B2D33] whitespace-nowrap">
+                          {item.amount.toLocaleString('es-BO', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}{' '}
+                          {item.currency}
+                        </td>
+                        <td className="py-3.5 px-3">
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-bold text-[10px] border ${statusClasses(item.status)}`}
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full ${dotClasses(item.status)}`} />
+                            {statusLabel(item.status)}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-3 text-center">
+                          {item.status === 'paid' ? (
+                            <button
+                              type="button"
+                              onClick={() => setReceiptModalOrderId(item.id)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#F4F5F7] hover:bg-[#2B2D33] hover:text-white text-[#2B2D33] border border-[#D1D5DB] text-[11px] font-bold transition cursor-pointer"
+                            >
+                              <Receipt className="w-3 h-3" />
+                              <span>Ver</span>
+                            </button>
+                          ) : (
+                            <span className="text-[#9EA3AC] text-[11px]">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -1717,6 +2089,12 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
           </div>
         </div>
       )}
+
+      <SaleReceiptModal
+        isOpen={receiptModalOrderId !== null}
+        orderId={receiptModalOrderId}
+        onClose={() => setReceiptModalOrderId(null)}
+      />
 
     </div>
   );

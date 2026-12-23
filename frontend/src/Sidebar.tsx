@@ -15,6 +15,7 @@ import {
   X,
   UserCircle,
   QrCode,
+  FileSpreadsheet,
 } from 'lucide-react';
 
 export type AppTab =
@@ -32,7 +33,7 @@ export type AppTab =
   | 'admin'
   | 'profile';
 
-export type AdminSubTab = 'summary' | 'orders' | 'videos' | 'users' | 'courses' | 'payment-settings';
+export type AdminSubTab = 'summary' | 'orders' | 'sales-book' | 'videos' | 'users' | 'courses' | 'payment-settings';
 
 export interface SidebarProps {
   currentUser: {
@@ -252,6 +253,16 @@ export default function Sidebar({
         isActive: activeTab === 'admin' && adminTab === 'orders',
         onClick: () => {
           onNavigate('admin', 'orders');
+          onCloseMobile();
+        },
+      },
+      {
+        id: 'admin-sales-book',
+        label: 'Libro de Ventas',
+        icon: FileSpreadsheet,
+        isActive: activeTab === 'admin' && adminTab === 'sales-book',
+        onClick: () => {
+          onNavigate('admin', 'sales-book');
           onCloseMobile();
         },
       },

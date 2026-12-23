@@ -247,4 +247,72 @@ describe('OrdersService', () => {
       expect(receipt.legalDisclaimer.toLowerCase()).toContain('sin valor fiscal');
     });
   });
+
+  describe('getSalesBook y getSalesBookCsv', () => {
+    it('debe filtrar ventas, calcular totales y exportar CSV con todas las columnas', async () => {
+      mockPool.query
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              id: 21,
+              saleNumber: 12,
+              saleDate: '2026-12-20T14:00:00Z',
+              userId: 3,
+              studentName: 'Ana López',
+              studentEmail: 'ana@demo.com',
+              billingNit: '7788990',
+              billingName: 'Ana López S.R.L.',
+              courseId: 8,
+              courseTitle: 'Marketing Digital B2B',
+              amount: '350.00',
+              currency: 'BOB',
+              status: 'paid',
+            },
+          ],
+        })
+        .mockResolvedValueOnce({
+          rows: [{ id: 8, title: 'Marketing Digital B2B' }],
+        });
+
+      const book = await service.getSalesBook({
+        from: '2026-12-01',
+        to: '2026-12-31',
+        courseId: 8,
+        status: 'paid',
+      });
+
+      expect(book.totals.totalCount).toBe(1);
+      expect(book.totals.paidCount).toBe(1);
+      expect(book.totals.totalAmountBob).toBe(350);
+      expect(book.items[0].formattedSaleNumber).toBe('VTA-000012');
+
+      mockPool.query
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              id: 21,
+              saleNumber: 12,
+              saleDate: '2026-12-20T14:00:00Z',
+              userId: 3,
+              studentName: 'Ana López',
+              studentEmail: 'ana@demo.com',
+              billingNit: '7788990',
+              billingName: 'Ana López S.R.L.',
+              courseId: 8,
+              courseTitle: 'Marketing Digital B2B',
+              amount: '350.00',
+              currency: 'BOB',
+              status: 'paid',
+            },
+          ],
+        })
+        .mockResolvedValueOnce({
+          rows: [{ id: 8, title: 'Marketing Digital B2B' }],
+        });
+
+      const csv = await service.getSalesBookCsv({ status: 'paid' });
+      expect(csv).toContain('"Fecha","N° de Venta","Estudiante","NIT","Razón Social","Curso","Monto","Estado"');
+      expect(csv).toContain('"2026-12-20","VTA-000012","Ana López","7788990","Ana López S.R.L.","Marketing Digital B2B","350.00 BOB","Pagado"');
+    });
+  });
 });
