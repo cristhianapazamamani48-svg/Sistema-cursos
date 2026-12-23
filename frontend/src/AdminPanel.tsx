@@ -61,6 +61,7 @@ interface Order {
   receipt_url?: string | null;
   billing_nit?: string | null;
   billing_name?: string | null;
+  sale_number?: number | null;
   confirmed_by?: number | null;
   confirmed_at?: string | null;
   created_at: string;
@@ -759,7 +760,14 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
                       onClick={() => { setSelectedOrder(ord); setShowRejectForm(false); setRejectReason(''); }}
                       className="hover:bg-[#E4E6EA]/40 transition cursor-pointer group"
                     >
-                      <td className="py-4 px-3 font-bold text-[#2B2D33]">#{ord.id}</td>
+                      <td className="py-4 px-3 font-bold text-[#2B2D33]">
+                        <div>#{ord.id}</div>
+                        {ord.status === 'paid' && ord.sale_number && (
+                          <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[10px]">
+                            VTA-{String(ord.sale_number).padStart(6, '0')}
+                          </span>
+                        )}
+                      </td>
                       <td className="py-4 px-3">
                         <p className="font-bold text-[#2B2D33]">{ord.student_name ?? `Usuario #${ord.user_id}`}</p>
                         {ord.student_email && (
@@ -1343,7 +1351,12 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
             {/* Cabecera modal */}
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-lg font-black text-[#2B2D33]">Orden #{selectedOrder.id}</h3>
+                <h3 className="text-lg font-black text-[#2B2D33]">
+                  Orden #{selectedOrder.id}
+                  {selectedOrder.status === 'paid' && selectedOrder.sale_number
+                    ? ` · Venta VTA-${String(selectedOrder.sale_number).padStart(6, '0')}`
+                    : ''}
+                </h3>
                 <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-bold text-[11px] border mt-1 ${statusClasses(selectedOrder.status)}`}>
                   <span className={`w-1.5 h-1.5 rounded-full ${dotClasses(selectedOrder.status)}`} />
                   {statusLabel(selectedOrder.status)}

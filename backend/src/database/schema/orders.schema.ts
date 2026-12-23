@@ -34,6 +34,7 @@ export const orders = pgTable('orders', {
   receiptUrl: text('receipt_url'),
   billingNit: text('billing_nit'),
   billingName: text('billing_name'),
+  saleNumber: bigint('sale_number', { mode: 'number' }).unique(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });

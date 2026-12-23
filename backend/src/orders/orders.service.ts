@@ -122,9 +122,9 @@ export class OrdersService {
       await client.query('BEGIN');
 
       const orderInsertRes = await client.query(
-        `INSERT INTO orders (user_id, course_id, amount, currency, status, billing_nit, billing_name, receipt_url)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-         RETURNING id, user_id, course_id, amount, currency, status, billing_nit as "billingNit", billing_name as "billingName", receipt_url as "receiptUrl";`,
+        `INSERT INTO orders (user_id, course_id, amount, currency, status, billing_nit, billing_name, receipt_url, sale_number)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $9::boolean THEN nextval('orders_sale_number_seq') ELSE NULL END)
+         RETURNING id, user_id, course_id, amount, currency, status, billing_nit as "billingNit", billing_name as "billingName", receipt_url as "receiptUrl", sale_number as "saleNumber";`,
         [
           userId,
           dto.courseId,
@@ -134,6 +134,7 @@ export class OrdersService {
           cleanBillingNit,
           cleanBillingName,
           cleanReceiptUrl,
+          priceNum === 0,
         ],
       );
       const newOrder = orderInsertRes.rows[0];
@@ -203,16 +204,20 @@ export class OrdersService {
 
       const now = new Date();
 
-      await client.query(
+      const updateOrderRes = await client.query(
         `UPDATE orders
             SET status       = 'paid',
                 confirmed_by = $1,
                 confirmed_at = $2,
                 receipt_url  = COALESCE($3, receipt_url),
+                sale_number  = COALESCE(sale_number, nextval('orders_sale_number_seq')),
                 updated_at   = $2
-          WHERE id = $4;`,
+          WHERE id = $4
+          RETURNING sale_number;`,
         [adminId, now, dto.receiptUrl?.trim() || null, orderId],
       );
+      const rawSaleNumber = updateOrderRes?.rows?.[0]?.sale_number;
+      const saleNumber = rawSaleNumber != null ? Number(rawSaleNumber) : null;
 
       const enrollmentId = await this.executeEnrollmentUpsert(
         client,
@@ -230,7 +235,7 @@ export class OrdersService {
           'order.manual_paid',
           'orders',
           orderId,
-          JSON.stringify({ enrollmentId, notes: dto.notes, receiptUrl: dto.receiptUrl }),
+          JSON.stringify({ enrollmentId, saleNumber, notes: dto.notes, receiptUrl: dto.receiptUrl }),
           now,
         ],
       );
@@ -238,19 +243,21 @@ export class OrdersService {
       await client.query('COMMIT');
 
       const courseTitle = order.course_title || `Curso #${order.course_id}`;
+      const saleLabel = saleNumber ? ` (Recibo interno VTA-${String(saleNumber).padStart(6, '0')})` : '';
       await this.notificationsService?.createNotification({
         userId: Number(order.user_id),
         type: 'payment_approved',
         title: 'Pago aprobado',
-        message: `Tu pago por "${courseTitle}" fue aprobado y tu inscripción ya está activa.`,
+        message: `Tu pago por "${courseTitle}" fue aprobado${saleLabel} y tu inscripción ya está activa.`,
         link: 'my-courses',
-        metadata: { orderId, enrollmentId, courseId: Number(order.course_id) },
+        metadata: { orderId, enrollmentId, saleNumber, courseId: Number(order.course_id) },
       });
 
       return {
         message: 'Pago confirmado e inscripción activada exitosamente',
         orderId,
         enrollmentId,
+        saleNumber,
       };
     } catch (err) {
       await client.query('ROLLBACK');
@@ -382,7 +389,12 @@ export class OrdersService {
       const order = orderRes.rows[0];
 
       await client.query(
-        `UPDATE orders SET status = 'paid', confirmed_at = now(), updated_at = now() WHERE id = $1;`,
+        `UPDATE orders
+            SET status       = 'paid',
+                confirmed_at = COALESCE(confirmed_at, now()),
+                sale_number  = COALESCE(sale_number, nextval('orders_sale_number_seq')),
+                updated_at   = now()
+          WHERE id = $1;`,
         [dto.orderId],
       );
 
@@ -730,6 +742,83 @@ export class OrdersService {
   }
 
   /**
+   * Obtener recibo interno de venta para una orden pagada/confirmada
+   */
+  async getOrderReceipt(orderId: number, requester: { id: number; role: string }) {
+    const res = await this.pool.query(
+      `SELECT
+        o.id,
+        o.user_id as "userId",
+        o.course_id as "courseId",
+        o.amount,
+        o.currency,
+        o.status,
+        o.sale_number as "saleNumber",
+        o.billing_nit as "billingNit",
+        o.billing_name as "billingName",
+        COALESCE(o.confirmed_at, o.created_at) as "issuedAt",
+        u.full_name as "buyerName",
+        u.email as "buyerEmail",
+        c.title as "courseTitle",
+        c.slug as "courseSlug"
+      FROM orders o
+      JOIN users u ON u.id = o.user_id
+      JOIN courses c ON c.id = o.course_id
+      WHERE o.id = $1
+      LIMIT 1;`,
+      [orderId],
+    );
+
+    if (res.rowCount === 0) {
+      throw new NotFoundException(`Orden #${orderId} no encontrada`);
+    }
+
+    const row = res.rows[0];
+    const isAdmin = requester.role === 'admin' || requester.role === 'superadmin';
+    if (Number(row.userId) !== Number(requester.id) && !isAdmin) {
+      throw new ForbiddenException('No tienes permiso para acceder a este recibo');
+    }
+
+    if (row.status !== 'paid') {
+      throw new BadRequestException('El recibo interno solo está disponible para pagos confirmados');
+    }
+
+    let saleNumber = row.saleNumber != null ? Number(row.saleNumber) : null;
+    if (!saleNumber) {
+      const seqUpd = await this.pool.query(
+        `UPDATE orders
+            SET sale_number = COALESCE(sale_number, nextval('orders_sale_number_seq'))
+          WHERE id = $1
+          RETURNING sale_number;`,
+        [orderId],
+      );
+      saleNumber = seqUpd.rows[0]?.sale_number != null ? Number(seqUpd.rows[0].sale_number) : orderId;
+    }
+
+    const settings = await this.getPaymentSettings();
+    const formattedSaleNumber = `VTA-${String(saleNumber).padStart(6, '0')}`;
+
+    return {
+      orderId: Number(row.id),
+      saleNumber,
+      formattedSaleNumber,
+      companyName: settings.accountHolder || 'EducaSuite 360 S.R.L.',
+      platformName: 'EducaSuite 360',
+      buyerName: row.buyerName?.trim() || row.buyerEmail?.split('@')[0] || `Estudiante #${row.userId}`,
+      buyerEmail: row.buyerEmail,
+      billingName: row.billingName || null,
+      billingNit: row.billingNit || null,
+      courseTitle: row.courseTitle,
+      courseSlug: row.courseSlug,
+      amount: row.amount,
+      currency: row.currency || 'BOB',
+      issuedAt: row.issuedAt,
+      legalDisclaimer:
+        'RECIBO INTERNO — SIN VALOR FISCAL. Este documento constituye únicamente una constancia interna de pago y matriculación en la plataforma, y no reemplaza ni equivale a una factura tributaria.',
+    };
+  }
+
+  /**
    * Listar órdenes del usuario autenticado con datos del curso
    */
   async findUserOrders(userId: number) {
@@ -744,6 +833,7 @@ export class OrdersService {
         o.receipt_url as "receiptUrl",
         o.billing_nit as "billingNit",
         o.billing_name as "billingName",
+        o.sale_number as "saleNumber",
         o.confirmed_at as "confirmedAt",
         o.created_at as "createdAt",
         c.title as "courseTitle",
@@ -772,6 +862,7 @@ export class OrdersService {
         o.receipt_url,
         o.billing_nit,
         o.billing_name,
+        o.sale_number,
         o.confirmed_by,
         o.confirmed_at,
         o.created_at,

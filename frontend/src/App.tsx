@@ -25,7 +25,8 @@ import {
   SearchX,
   RotateCcw,
   CreditCard,
-  ExternalLink
+  ExternalLink,
+  FileDown
 } from 'lucide-react';
 
 import Sidebar, { type AppTab, type AdminSubTab } from './Sidebar';
@@ -45,6 +46,7 @@ import GoogleAuthButton from './GoogleAuthButton';
 import GuidedTour, { hasSeenTour, markTourSeen } from './GuidedTour';
 import NotificationBell, { type NotificationItem } from './NotificationBell';
 import CheckoutView, { type CheckoutCourse, type CheckoutExistingOrder } from './CheckoutView';
+import SaleReceiptModal from './SaleReceiptModal';
 import ConfettiCelebration from './ConfettiCelebration';
 import LoadingSkeleton from './LoadingSkeleton';
 import EmptyState from './EmptyState';
@@ -183,6 +185,7 @@ export default function App() {
   const [isMyOrdersLoading, setIsMyOrdersLoading] = useState(false);
   const [myOrdersError, setMyOrdersError] = useState<string | null>(null);
   const [selectedReceiptUrl, setSelectedReceiptUrl] = useState<string | null>(null);
+  const [selectedSaleReceiptOrderId, setSelectedSaleReceiptOrderId] = useState<number | null>(null);
   const [courseDetail, setCourseDetail] = useState<CourseDetail | null>(null);
   const [classroomData, setClassroomData] = useState<ClassroomData | null>(null);
   const [selectedLesson, setSelectedLesson] = useState<ClassroomLesson | null>(null);
@@ -238,6 +241,7 @@ export default function App() {
     setMyCourses([]);
     setMyOrders([]);
     setSelectedReceiptUrl(null);
+    setSelectedSaleReceiptOrderId(null);
     setCourseDetail(null);
     setPendingOrders([]);
     setCheckoutContext(null);
@@ -1645,7 +1649,12 @@ export default function App() {
                         return (
                           <tr key={order.id} className="hover:bg-slate-50/70 transition">
                             <td className="py-4 px-4 sm:px-6 font-mono font-bold text-[#2B2D33]">
-                              #{order.id}
+                              <div>#{order.id}</div>
+                              {isPaid && order.saleNumber && (
+                                <span className="inline-block mt-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-black">
+                                  VTA-{String(order.saleNumber).padStart(6, '0')}
+                                </span>
+                              )}
                             </td>
                             <td className="py-4 px-4">
                               <div className="font-bold text-[#2B2D33] line-clamp-1 max-w-xs">
@@ -1704,9 +1713,20 @@ export default function App() {
                                     <ExternalLink className="w-3 h-3" />
                                     <span>Ver Comprobante</span>
                                   </button>
-                                ) : !isPending ? (
+                                ) : !isPending && !isPaid ? (
                                   <span className="text-[#9EA3AC] text-[11px] italic">Sin comprobante</span>
                                 ) : null}
+
+                                {isPaid && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedSaleReceiptOrderId(Number(order.id))}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] shadow-xs transition cursor-pointer"
+                                  >
+                                    <FileDown className="w-3.5 h-3.5" />
+                                    <span>Descargar Recibo</span>
+                                  </button>
+                                )}
 
                                 {isPending && (
                                   <button
@@ -2413,6 +2433,13 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* Modal de Recibo Interno Imprimible / PDF (Estudiante) */}
+      <SaleReceiptModal
+        isOpen={selectedSaleReceiptOrderId !== null}
+        orderId={selectedSaleReceiptOrderId}
+        onClose={() => setSelectedSaleReceiptOrderId(null)}
+      />
 
       {/* Modal de Certificado Oficial (Estudiante) */}
       <CertificateModal

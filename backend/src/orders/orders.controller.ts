@@ -99,6 +99,16 @@ export class OrdersController {
     return this.ordersService.submitOrderReceipt(id, user.id, parseResult.data);
   }
 
+  // 2e. Obtener datos del recibo interno imprimible/PDF de una orden confirmada
+  @Get(':id/receipt-data')
+  @UseGuards(SessionGuard)
+  async getOrderReceipt(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() user: User,
+  ) {
+    return this.ordersService.getOrderReceipt(id, user);
+  }
+
   // 3. Confirmar pago manual con comprobante (Admin / Superadmin)
   @Post(':id/confirm-manual')
   @UseGuards(SessionGuard, RolesGuard)

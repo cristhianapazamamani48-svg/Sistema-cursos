@@ -209,4 +209,42 @@ describe('OrdersService', () => {
       expect(settings.bankName).toContain('BNB');
     });
   });
+
+  describe('getOrderReceipt', () => {
+    it('debe retornar recibo interno con número de venta y aviso sin valor fiscal para orden pagada', async () => {
+      mockPool.query
+        .mockResolvedValueOnce({
+          rowCount: 1,
+          rows: [
+            {
+              id: 12,
+              userId: 1,
+              courseId: 5,
+              amount: '350.00',
+              currency: 'BOB',
+              status: 'paid',
+              saleNumber: 7,
+              billingNit: '1234567',
+              billingName: 'Juan Pérez',
+              issuedAt: new Date('2026-12-20T15:00:00Z'),
+              buyerName: 'Juan Pérez',
+              buyerEmail: 'juan@demo.com',
+              courseTitle: 'Auditoría Interna Básica',
+              courseSlug: 'auditoria-interna-basica',
+            },
+          ],
+        })
+        .mockResolvedValueOnce({
+          rowCount: 1,
+          rows: [{ accountHolder: 'EducaSuite 360 S.R.L.' }],
+        });
+
+      const receipt = await service.getOrderReceipt(12, { id: 1, role: 'estudiante' });
+
+      expect(receipt.saleNumber).toBe(7);
+      expect(receipt.formattedSaleNumber).toBe('VTA-000007');
+      expect(receipt.companyName).toBe('EducaSuite 360 S.R.L.');
+      expect(receipt.legalDisclaimer.toLowerCase()).toContain('sin valor fiscal');
+    });
+  });
 });
