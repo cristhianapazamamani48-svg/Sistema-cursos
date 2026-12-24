@@ -3,6 +3,7 @@ import {
   Inject,
   NotFoundException,
   ForbiddenException,
+  BadRequestException,
 } from '@nestjs/common';
 import { Pool } from 'pg';
 import { PG_POOL, DRIZZLE_DB, DrizzleDb } from '../database/database.provider';
@@ -86,22 +87,26 @@ export class ProgressService {
 
     // 3. Enriquecer con totalBlocks y porcentaje real calculado
     const videoRes = await this.pool.query(
-      `SELECT ceil(v.duration_seconds / 10.0)::int as total_blocks, c.min_watch_percentage
+      `SELECT l.video_id,
+              COALESCE(ceil(v.duration_seconds / 10.0)::int, 0) as total_blocks,
+              c.min_watch_percentage
        FROM lessons l
-       JOIN videos v ON v.id = l.video_id
+       LEFT JOIN videos v ON v.id = l.video_id
        JOIN modules m ON m.id = l.module_id
        JOIN courses c ON c.id = m.course_id
        WHERE l.id = $1;`,
       [lessonId],
     );
-    const totalBlocks = videoRes.rows[0]?.total_blocks || 0;
-    const minWatchPercentage = videoRes.rows[0]?.min_watch_percentage || 85;
+    const hasVideo = videoRes.rows[0]?.video_id != null;
+    const totalBlocks = Number(videoRes.rows[0]?.total_blocks) || 0;
+    const minWatchPercentage = Number(videoRes.rows[0]?.min_watch_percentage) || 85;
     const watchedCount = (progress.watchedBlocks || []).length;
     const currentWatchPercentage =
       totalBlocks > 0 ? Math.min(100, Math.round((watchedCount / totalBlocks) * 100)) : 0;
 
     return {
       ...progress,
+      hasVideo,
       totalBlocks,
       watchedBlocksCount: watchedCount,
       minWatchPercentage,
@@ -110,14 +115,74 @@ export class ProgressService {
   }
 
   /**
+   * Calcula el máximo de bloques aceptables en un latido:
+   * ceil(segundos desde el último latido * 2 / 10) + 1, con tope estricto de 6 bloques.
+   */
+  calculateMaxAllowedBlocks(
+    lastHeartbeatAt: Date | string | null | undefined,
+    nowMs = Date.now(),
+  ): number {
+    if (!lastHeartbeatAt) {
+      // Primer latido registrado: permite como máximo 2 bloques iniciales (ej. 1 bloque + cruce de 10s)
+      return 2;
+    }
+    const lastMs = new Date(lastHeartbeatAt).getTime();
+    if (Number.isNaN(lastMs)) {
+      return 2;
+    }
+    const elapsedSeconds = Math.max(0, (nowMs - lastMs) / 1000);
+    return Math.min(6, Math.ceil((elapsedSeconds * 2) / 10) + 1);
+  }
+
+  /**
+   * Filtra los bloques candidatos para aceptar únicamente bloques cercanos a la posición actual
+   * y como máximo `maxAllowedBlocks` (tope 6).
+   */
+  filterSafeBlocks(
+    candidateBlocks: number[],
+    currentPositionSeconds: number,
+    maxAllowedBlocks: number,
+  ): number[] {
+    const cappedMax = Math.min(6, Math.max(1, maxAllowedBlocks));
+    const currentBlock = Math.max(0, Math.floor(currentPositionSeconds / 10));
+    const minNearBlock = Math.max(0, currentBlock - cappedMax);
+    const maxNearBlock = currentBlock + 1;
+
+    const uniqueNear = Array.from(
+      new Set(
+        candidateBlocks.filter(
+          (b) => Number.isInteger(b) && b >= minNearBlock && b <= maxNearBlock,
+        ),
+      ),
+    );
+
+    if (uniqueNear.length <= cappedMax) {
+      return uniqueNear.sort((a, b) => a - b);
+    }
+
+    return uniqueNear
+      .sort((a, b) => {
+        const distA = Math.abs(a - currentBlock);
+        const distB = Math.abs(b - currentBlock);
+        if (distA !== distB) return distA - distB;
+        if (a <= currentBlock && b > currentBlock) return -1;
+        if (b <= currentBlock && a > currentBlock) return 1;
+        return b - a;
+      })
+      .slice(0, cappedMax)
+      .sort((a, b) => a - b);
+  }
+
+  /**
    * Procesa el Heartbeat recibido del reproductor (Consulta D, B y F)
    */
   async handleHeartbeat(dto: HeartbeatDto, userId: number) {
-    // Verificar propiedad del progreso y estado
+    // Verificar propiedad del progreso, estado y último latido
     const ownerRes = await this.pool.query(
       `SELECT e.user_id, e.id as enrollment_id, e.status as enrollment_status,
               l.id as lesson_id, l.status as lesson_status, l.module_id,
-              m.order_index as module_order, m.course_id
+              m.order_index as module_order, m.course_id,
+              lp.last_heartbeat_at
        FROM lesson_progress lp
        JOIN enrollments e ON e.id = lp.enrollment_id
        JOIN lessons l ON l.id = lp.lesson_id
@@ -130,7 +195,15 @@ export class ProgressService {
       throw new NotFoundException('Registro de progreso no encontrado');
     }
 
-    const { user_id, enrollment_id, enrollment_status, lesson_status, module_order, course_id } = ownerRes.rows[0];
+    const {
+      user_id,
+      enrollment_id,
+      enrollment_status,
+      lesson_status,
+      module_order,
+      course_id,
+      last_heartbeat_at,
+    } = ownerRes.rows[0];
     if (Number(user_id) !== Number(userId)) {
       throw new ForbiddenException('No tienes permiso para actualizar este progreso');
     }
@@ -155,14 +228,40 @@ export class ProgressService {
       }
     }
 
-    // Determinar bloques a registrar (soporta rango para reproducción acelerada hasta 2x)
-    let blocksToInsert: number[] = [];
+    const nowMs = Date.now();
+    if (last_heartbeat_at) {
+      const lastMs = new Date(last_heartbeat_at).getTime();
+      if (!Number.isNaN(lastMs) && nowMs - lastMs < 5000) {
+        return {
+          accepted: false,
+          message: 'Latido ignorado (límite de ritmo de 5s o bloque fuera de rango)',
+        };
+      }
+    }
+
+    const maxAllowedBlocks = this.calculateMaxAllowedBlocks(last_heartbeat_at, nowMs);
+
+    // Determinar bloques candidatos y aplicar límite de ritmo + cercanía a la posición actual
+    let rawBlocks: number[] = [];
     if (Array.isArray(dto.blocks) && dto.blocks.length > 0) {
-      blocksToInsert = dto.blocks.slice(0, 50);
+      rawBlocks = dto.blocks;
     } else if (dto.blockIndex !== undefined) {
-      blocksToInsert = [dto.blockIndex];
+      rawBlocks = [dto.blockIndex];
     } else {
-      blocksToInsert = [Math.floor(dto.currentPositionSeconds / 10)];
+      rawBlocks = [Math.floor(dto.currentPositionSeconds / 10)];
+    }
+
+    const blocksToInsert = this.filterSafeBlocks(
+      rawBlocks,
+      dto.currentPositionSeconds,
+      maxAllowedBlocks,
+    );
+
+    if (blocksToInsert.length === 0) {
+      return {
+        accepted: false,
+        message: 'Latido ignorado (bloques fuera de rango respecto a la posición actual)',
+      };
     }
 
     // CONSULTA D: Heartbeat atómico con rate-limiting de 5 segundos y validación de rango de bloques
@@ -307,20 +406,40 @@ export class ProgressService {
   }
 
   /**
-   * Marca una lección como completada por el estudiante y evalúa si finalizó el curso entero
+   * Marca una lección como completada por el estudiante (solo si alcanzó el porcentaje requerido)
+   * y evalúa si finalizó el curso entero.
    */
   async completeLesson(userId: number, lessonId: number) {
     const p = await this.getOrCreateProgress(userId, lessonId);
     const progressId = p.id;
     const enrollmentId = p.enrollmentId;
 
-    // Marcar como completada
-    await this.pool.query(
-      `UPDATE lesson_progress
-          SET is_completed = true, completed_at = COALESCE(completed_at, now())
-        WHERE id = $1;`,
-      [progressId],
-    );
+    if (!p.isCompleted) {
+      if (p.hasVideo && p.totalBlocks === 0) {
+        throw new BadRequestException(
+          'No se puede completar la lección porque el video aún no tiene duración validada',
+        );
+      }
+
+      if (p.totalBlocks > 0) {
+        const requiredBlocks = Math.ceil((p.totalBlocks * p.minWatchPercentage) / 100);
+        if (
+          p.watchedBlocksCount < requiredBlocks ||
+          p.currentWatchPercentage < p.minWatchPercentage
+        ) {
+          throw new BadRequestException(
+            `Debes alcanzar al menos el ${p.minWatchPercentage}% del video para completar esta lección (progreso actual: ${p.currentWatchPercentage}%)`,
+          );
+        }
+      }
+
+      await this.pool.query(
+        `UPDATE lesson_progress
+            SET is_completed = true, completed_at = COALESCE(completed_at, now())
+          WHERE id = $1;`,
+        [progressId],
+      );
+    }
 
     // Consulta F: ¿Completó todo el curso?
     let courseCompleted = false;
