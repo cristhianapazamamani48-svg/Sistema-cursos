@@ -23,6 +23,11 @@ export const envSchema = z.object({
 
   // Google Identity Services (solo ID público de cliente; nunca requiere secreto)
   GOOGLE_CLIENT_ID: z.string().trim().min(1).optional(),
+
+  // Servicio de correo electrónico (opcional; si falta proveedor, registra en logs)
+  EMAIL_PROVIDER: z.enum(['none', 'log', 'resend', 'sendgrid']).default('none'),
+  EMAIL_API_KEY: z.string().trim().min(1).optional(),
+  EMAIL_FROM: z.string().trim().min(1).default('EducaSuite 360 <no-reply@educasuite.local>'),
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;

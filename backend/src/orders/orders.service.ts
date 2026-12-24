@@ -22,6 +22,7 @@ import {
   RefundOrderDto,
 } from './dto/order.dto';
 import { NotificationsService } from '../notifications/notifications.service';
+import { EmailService } from '../email/email.service';
 
 @Injectable()
 export class OrdersService {
@@ -29,6 +30,7 @@ export class OrdersService {
     @Inject(PG_POOL) private readonly pool: Pool,
     @Inject(DRIZZLE_DB) private readonly db: DrizzleDb,
     @Optional() private readonly notificationsService?: NotificationsService,
+    @Optional() private readonly emailService?: EmailService,
   ) {}
 
   /**
@@ -183,9 +185,11 @@ export class OrdersService {
       await client.query('BEGIN');
 
       const orderRes = await client.query(
-        `SELECT o.id, o.user_id, o.course_id, o.amount, o.status, c.title as course_title
+        `SELECT o.id, o.user_id, o.course_id, o.amount, o.currency, o.status,
+                c.title as course_title, u.email as user_email, u.full_name as user_full_name
            FROM orders o
            LEFT JOIN courses c ON c.id = o.course_id
+           LEFT JOIN users u ON u.id = o.user_id
           WHERE o.id = $1
           FOR UPDATE OF o;`,
         [orderId],
@@ -254,6 +258,19 @@ export class OrdersService {
         metadata: { orderId, enrollmentId, saleNumber, courseId: Number(order.course_id) },
       });
 
+      if (order.user_email) {
+        await this.emailService
+          ?.sendPaymentConfirmedEmail({
+            to: order.user_email,
+            fullName: order.user_full_name || order.user_email.split('@')[0],
+            courseTitle,
+            amount: order.amount ?? 0,
+            currency: order.currency || 'BOB',
+            saleNumber,
+          })
+          .catch(() => {});
+      }
+
       return {
         message: 'Pago confirmado e inscripción activada exitosamente',
         orderId,
@@ -277,9 +294,11 @@ export class OrdersService {
       await client.query('BEGIN');
 
       const orderRes = await client.query(
-        `SELECT o.id, o.user_id, o.course_id, o.status, c.title as course_title
+        `SELECT o.id, o.user_id, o.course_id, o.status,
+                c.title as course_title, u.email as user_email, u.full_name as user_full_name
            FROM orders o
            LEFT JOIN courses c ON c.id = o.course_id
+           LEFT JOIN users u ON u.id = o.user_id
           WHERE o.id = $1
           FOR UPDATE OF o;`,
         [orderId],
@@ -326,6 +345,17 @@ export class OrdersService {
         metadata: { orderId, courseId: Number(order.course_id), reason: dto.reason || null },
       });
 
+      if (order.user_email) {
+        await this.emailService
+          ?.sendPaymentRejectedEmail({
+            to: order.user_email,
+            fullName: order.user_full_name || order.user_email.split('@')[0],
+            courseTitle,
+            reason: dto.reason || null,
+          })
+          .catch(() => {});
+      }
+
       return { message: 'Orden rechazada correctamente', orderId };
     } catch (err) {
       await client.query('ROLLBACK');
@@ -350,9 +380,10 @@ export class OrdersService {
 
       const orderRes = await client.query(
         `SELECT o.id, o.user_id, o.course_id, o.amount, o.currency, o.status, o.sale_number,
-                c.title as course_title
+                c.title as course_title, u.email as user_email, u.full_name as user_full_name
            FROM orders o
            LEFT JOIN courses c ON c.id = o.course_id
+           LEFT JOIN users u ON u.id = o.user_id
           WHERE o.id = $1
           FOR UPDATE OF o;`,
         [orderId],
@@ -461,6 +492,20 @@ export class OrdersService {
         },
       });
 
+      if (order.user_email) {
+        await this.emailService
+          ?.sendRefundEmail({
+            to: order.user_email,
+            fullName: order.user_full_name || order.user_email.split('@')[0],
+            courseTitle,
+            orderId,
+            amount: order.amount,
+            currency: order.currency || 'BOB',
+            reason: cleanReason,
+          })
+          .catch(() => {});
+      }
+
       return {
         message: 'Reembolso registrado, acceso retirado y estudiante notificado correctamente',
         orderId,
@@ -515,9 +560,11 @@ export class OrdersService {
       }
 
       const orderRes = await client.query(
-        `SELECT o.id, o.user_id, o.course_id, o.status, c.title as course_title
+        `SELECT o.id, o.user_id, o.course_id, o.amount, o.currency, o.status,
+                c.title as course_title, u.email as user_email, u.full_name as user_full_name
            FROM orders o
            LEFT JOIN courses c ON c.id = o.course_id
+           LEFT JOIN users u ON u.id = o.user_id
           WHERE o.id = $1
           FOR UPDATE OF o;`,
         [dto.orderId],
@@ -558,6 +605,18 @@ export class OrdersService {
         link: 'my-courses',
         metadata: { orderId: dto.orderId, enrollmentId, courseId: Number(order.course_id) },
       });
+
+      if (order.user_email) {
+        await this.emailService
+          ?.sendPaymentConfirmedEmail({
+            to: order.user_email,
+            fullName: order.user_full_name || order.user_email.split('@')[0],
+            courseTitle,
+            amount: order.amount ?? 0,
+            currency: order.currency || 'BOB',
+          })
+          .catch(() => {});
+      }
 
       return {
         status: 'success',

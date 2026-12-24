@@ -10,6 +10,7 @@ import { Pool } from 'pg';
 import { PG_POOL, DRIZZLE_DB, DrizzleDb } from '../database/database.provider';
 import { User } from '../database/schema/users.schema';
 import { NotificationsService } from '../notifications/notifications.service';
+import { EmailService } from '../email/email.service';
 import * as crypto from 'crypto';
 
 @Injectable()
@@ -18,6 +19,7 @@ export class CertificatesService {
     @Inject(PG_POOL) private readonly pool: Pool,
     @Inject(DRIZZLE_DB) private readonly db: DrizzleDb,
     @Optional() private readonly notificationsService?: NotificationsService,
+    @Optional() private readonly emailService?: EmailService,
   ) {}
 
   /**
@@ -162,6 +164,18 @@ export class CertificatesService {
         courseSlug: enr.course_slug,
       },
     });
+
+    if (enr.email) {
+      await this.emailService
+        ?.sendCertificateIssuedEmail({
+          to: enr.email,
+          fullName: studentName,
+          courseTitle,
+          code: certificate.code,
+          workloadHours,
+        })
+        .catch(() => {});
+    }
 
     return {
       ...certificate,

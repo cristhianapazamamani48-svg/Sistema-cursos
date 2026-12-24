@@ -16,6 +16,7 @@ import { CertificatesModule } from './certificates/certificates.module';
 import { UnitsModule } from './units/units.module';
 import { UsersModule } from './users/users.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { EmailModule } from './email/email.module';
 import { CsrfMiddleware } from './common/middleware/csrf.middleware';
 import { AppController } from './app.controller';
 
@@ -56,6 +57,7 @@ const staticModule = frontendExists
     UnitsModule,
     UsersModule,
     NotificationsModule,
+    EmailModule,
   ],
   controllers: [AppController],
   providers: [],

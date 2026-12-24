@@ -1,6 +1,7 @@
 import {
   Injectable,
   Inject,
+  Optional,
   ConflictException,
   UnauthorizedException,
   NotFoundException,
@@ -22,6 +23,7 @@ import {
   Session,
 } from '../database/schema/users.schema';
 import { RegisterDto, LoginDto, CURRENT_LEGAL_VERSION } from './dto/auth.dto';
+import { EmailService } from '../email/email.service';
 
 // Hash bcrypt ficticio de 12 rondas para mitigar ataques de temporización/enumeración
 const DUMMY_HASH = '$2b$12$e80yVv5a7F6gM71s0Z/nEu11p6Z4y7cZJ1o5N5kGv1W3q8s5z2m2u';
@@ -38,6 +40,7 @@ export class AuthService {
   constructor(
     @Inject(DRIZZLE_DB) private readonly db: DrizzleDb,
     private readonly configService: ConfigService,
+    @Optional() private readonly emailService?: EmailService,
   ) {}
 
   private checkLoginRateLimit(key: string): void {
@@ -126,6 +129,9 @@ export class AuthService {
       .returning();
 
     const { passwordHash: _, ...safeUser } = newUser;
+    await this.emailService
+      ?.sendWelcomeEmail({ to: newUser.email, fullName: newUser.fullName })
+      .catch(() => {});
     return safeUser;
   }
 
@@ -314,6 +320,9 @@ export class AuthService {
         .returning();
 
       user = created;
+      await this.emailService
+        ?.sendWelcomeEmail({ to: created.email, fullName: created.fullName })
+        .catch(() => {});
     }
 
     return this.createSessionForUser(user, meta);
