@@ -2091,6 +2091,32 @@ export default function App() {
                                   </button>
                                 )}
 
+                                {order.invoiceNumber && order.invoiceStatus === 'emitida' && order.invoiceFileUrl && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (String(order.invoiceFileUrl).startsWith('http')) {
+                                        window.open(order.invoiceFileUrl, '_blank', 'noopener,noreferrer');
+                                      } else {
+                                        setSelectedReceiptUrl(order.invoiceFileUrl);
+                                      }
+                                    }}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#2B2D33] hover:bg-[#1E2024] text-white font-bold text-[11px] shadow-xs transition cursor-pointer"
+                                  >
+                                    <FileText className="w-3.5 h-3.5" />
+                                    <span>Factura #{order.invoiceNumber}</span>
+                                  </button>
+                                )}
+
+                                {order.invoiceNumber && order.invoiceStatus === 'anulada' && (
+                                  <span
+                                    title={order.invoiceVoidReason || undefined}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold line-through"
+                                  >
+                                    Factura #{order.invoiceNumber} (Anulada)
+                                  </span>
+                                )}
+
                                 {isPending && (
                                   <button
                                     type="button"
@@ -2911,7 +2937,15 @@ export default function App() {
                 />
               )}
             </div>
-            <div className="flex justify-end pt-2">
+            <div className="flex justify-end gap-2 pt-2">
+              <a
+                href={selectedReceiptUrl}
+                download="documento"
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#F2412C] hover:bg-[#d93824] text-white text-xs font-bold rounded-xl transition"
+              >
+                <FileDown className="w-3.5 h-3.5" />
+                <span>Descargar</span>
+              </a>
               <button
                 onClick={() => setSelectedReceiptUrl(null)}
                 className="px-4 py-2 bg-[#2B2D33] hover:bg-[#1E2024] text-white text-xs font-bold rounded-xl transition cursor-pointer"

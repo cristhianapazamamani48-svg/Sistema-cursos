@@ -32,6 +32,10 @@ import {
   rejectOrderSchema,
   RefundOrderDto,
   refundOrderSchema,
+  RegisterInvoiceDto,
+  registerInvoiceSchema,
+  VoidInvoiceDto,
+  voidInvoiceSchema,
 } from './dto/order.dto';
 import { SessionGuard } from '../auth/guards/session.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -237,6 +241,46 @@ export class OrdersController {
       });
     }
     return this.ordersService.refundOrder(id, admin.id, parseResult.data);
+  }
+
+  // 6c. Registrar factura emitida para una orden pagada (Solo Admin / Superadmin)
+  @Post(':id/invoice')
+  @UseGuards(SessionGuard, RolesGuard)
+  @Roles('admin', 'superadmin')
+  async registerInvoice(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: unknown,
+    @CurrentUser() admin: User,
+  ) {
+    const parseResult = registerInvoiceSchema.safeParse(body);
+    if (!parseResult.success) {
+      throw new BadRequestException({
+        message:
+          parseResult.error.issues[0]?.message || 'Datos de factura inválidos',
+        errors: parseResult.error.format(),
+      });
+    }
+    return this.ordersService.registerInvoice(id, admin.id, parseResult.data);
+  }
+
+  // 6d. Anular factura emitida con motivo obligatorio (Solo Admin / Superadmin)
+  @Patch(':id/invoice/void')
+  @UseGuards(SessionGuard, RolesGuard)
+  @Roles('admin', 'superadmin')
+  async voidInvoice(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: unknown,
+    @CurrentUser() admin: User,
+  ) {
+    const parseResult = voidInvoiceSchema.safeParse(body);
+    if (!parseResult.success) {
+      throw new BadRequestException({
+        message:
+          parseResult.error.issues[0]?.message || 'Motivo de anulación inválido',
+        errors: parseResult.error.format(),
+      });
+    }
+    return this.ordersService.voidInvoice(id, admin.id, parseResult.data);
   }
 
   // 7. Webhook desactivado: pendiente de firma HMAC y pasarela

@@ -12,6 +12,7 @@ import {
   Loader2,
   RotateCcw,
   AlertCircle,
+  FileText,
 } from 'lucide-react';
 import { api } from './api';
 
@@ -73,6 +74,11 @@ function getNotificationVisual(type: string) {
       return {
         icon: CreditCard,
         bgClass: 'bg-purple-50 text-purple-600 border-purple-200',
+      };
+    case 'invoice_issued':
+      return {
+        icon: FileText,
+        bgClass: 'bg-emerald-50 text-emerald-600 border-emerald-200',
       };
     case 'grade_published':
       return {

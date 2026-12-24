@@ -269,3 +269,44 @@ export function renderEmailVerificationEmail(params: {
   });
   return { subject, html, text };
 }
+
+export function renderInvoiceIssuedEmail(params: {
+  fullName: string;
+  courseTitle: string;
+  invoiceNumber: string;
+  amount: string | number;
+  currency: string;
+  issuedAt: string;
+  invoiceUrl?: string | null;
+}) {
+  const safeName = escapeHtml(params.fullName);
+  const safeCourse = escapeHtml(params.courseTitle);
+  const safeNumber = escapeHtml(params.invoiceNumber);
+  const safeDate = escapeHtml(params.issuedAt);
+  const subject = `Factura emitida N° ${params.invoiceNumber} — EducaSuite 360`;
+  const text = `Hola ${params.fullName}, se registró tu factura N° ${params.invoiceNumber} correspondiente a "${params.courseTitle}" (${params.amount} ${params.currency}). Puedes verla y descargarla desde la sección "Mis pagos".`;
+
+  const hasHttpLink = Boolean(params.invoiceUrl && /^https?:\/\//i.test(params.invoiceUrl));
+  const html = wrapEmailLayout({
+    title: subject,
+    badge: 'Factura Disponible',
+    bodyHtml: `
+      <h1 style="margin:0 0 12px 0;font-size:18px;font-weight:800;color:#2B2D33;">Tu factura ya está disponible</h1>
+      <p style="margin:0 0 16px 0;color:#555861;">
+        Hola <strong>${safeName}</strong>, registramos la factura emitida correspondiente a tu compra en EducaSuite 360.
+      </p>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#F8F9FA;border:1px solid #E4E6EA;border-radius:12px;padding:14px 16px;font-size:13px;">
+        <tr><td style="padding:4px 0;color:#636870;">N° de Factura:</td><td style="padding:4px 0;font-weight:800;font-family:monospace;text-align:right;">${safeNumber}</td></tr>
+        <tr><td style="padding:4px 0;color:#636870;">Curso:</td><td style="padding:4px 0;font-weight:700;text-align:right;">${safeCourse}</td></tr>
+        <tr><td style="padding:4px 0;color:#636870;">Monto:</td><td style="padding:4px 0;font-weight:700;text-align:right;">${escapeHtml(String(params.amount))} ${escapeHtml(params.currency)}</td></tr>
+        <tr><td style="padding:4px 0;color:#636870;">Fecha de emisión:</td><td style="padding:4px 0;font-weight:700;text-align:right;">${safeDate}</td></tr>
+      </table>
+      ${
+        hasHttpLink
+          ? `<p style="margin:16px 0 0 0;"><a href="${escapeHtml(params.invoiceUrl!)}" style="display:inline-block;background-color:#F2412C;color:#FFFFFF;text-decoration:none;font-weight:800;font-size:13px;padding:11px 18px;border-radius:10px;">Ver / Descargar Factura</a></p>`
+          : `<p style="margin:16px 0 0 0;font-size:13px;color:#555861;">Ingresa a <strong>Mis pagos</strong> en la plataforma para ver y descargar tu factura.</p>`
+      }
+    `,
+  });
+  return { subject, html, text };
+}

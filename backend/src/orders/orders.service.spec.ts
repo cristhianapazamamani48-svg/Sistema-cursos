@@ -3,6 +3,7 @@ import { OrdersService } from './orders.service';
 import { PG_POOL, DRIZZLE_DB } from '../database/database.provider';
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { NotificationsService } from '../notifications/notifications.service';
+import { EmailService } from '../email/email.service';
 
 describe('OrdersService', () => {
   let service: OrdersService;
@@ -10,6 +11,12 @@ describe('OrdersService', () => {
   let mockDb: any;
   let mockClient: any;
   let mockNotifications: { createNotification: jest.Mock; createNotificationsForUsers: jest.Mock };
+  let mockEmailService: {
+    sendPaymentConfirmedEmail: jest.Mock;
+    sendPaymentRejectedEmail: jest.Mock;
+    sendRefundEmail: jest.Mock;
+    sendInvoiceIssuedEmail: jest.Mock;
+  };
 
   beforeEach(async () => {
     mockClient = {
@@ -23,6 +30,12 @@ describe('OrdersService', () => {
     mockNotifications = {
       createNotification: jest.fn().mockResolvedValue(undefined),
       createNotificationsForUsers: jest.fn().mockResolvedValue(undefined),
+    };
+    mockEmailService = {
+      sendPaymentConfirmedEmail: jest.fn().mockResolvedValue(undefined),
+      sendPaymentRejectedEmail: jest.fn().mockResolvedValue(undefined),
+      sendRefundEmail: jest.fn().mockResolvedValue(undefined),
+      sendInvoiceIssuedEmail: jest.fn().mockResolvedValue(undefined),
     };
     mockDb = {
       select: jest.fn().mockReturnThis(),
@@ -41,6 +54,7 @@ describe('OrdersService', () => {
         { provide: PG_POOL, useValue: mockPool },
         { provide: DRIZZLE_DB, useValue: mockDb },
         { provide: NotificationsService, useValue: mockNotifications },
+        { provide: EmailService, useValue: mockEmailService },
       ],
     }).compile();
 
@@ -379,6 +393,7 @@ describe('OrdersService', () => {
         }) // INSERT INTO refunds
         .mockResolvedValueOnce({}) // UPDATE orders SET status = 'refunded'
         .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 44 }] }) // UPDATE enrollments SET status = 'cancelled'
+        .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 9, invoice_number: 'FAC-001' }] }) // UPDATE invoices SET needs_review = true
         .mockResolvedValueOnce({}) // INSERT INTO audit_logs
         .mockResolvedValueOnce({}); // COMMIT
 
@@ -395,6 +410,7 @@ describe('OrdersService', () => {
       );
       expect(auditCall).toBeDefined();
       expect(auditCall[1]).toContain('order.refunded');
+      expect(JSON.parse(auditCall[1][4]).invoiceMarkedForReview).toBe(true);
 
       expect(mockNotifications.createNotification).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -403,6 +419,121 @@ describe('OrdersService', () => {
           link: 'my-orders',
         }),
       );
+    });
+  });
+
+  describe('registerInvoice y voidInvoice', () => {
+    it('debe rechazar registrar factura en una orden no pagada', async () => {
+      mockPool.query.mockResolvedValueOnce({
+        rowCount: 1,
+        rows: [{ id: 30, user_id: 7, status: 'pending', amount: '200.00', currency: 'BOB' }],
+      });
+
+      await expect(
+        service.registerInvoice(30, 99, {
+          invoiceNumber: 'FAC-100',
+          fileUrl: 'https://ejemplo.com/fac-100.pdf',
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('debe registrar factura en orden pagada, guardar bitácora y notificar por app y correo', async () => {
+      mockPool.query
+        .mockResolvedValueOnce({
+          rowCount: 1,
+          rows: [
+            {
+              id: 31,
+              user_id: 7,
+              status: 'paid',
+              amount: '250.00',
+              currency: 'BOB',
+              course_title: 'Finanzas Aplicadas',
+              user_full_name: 'Juan Pérez',
+              user_email: 'juan@demo.com',
+            },
+          ],
+        })
+        .mockResolvedValueOnce({ rowCount: 0, rows: [] }) // SELECT existing invoice
+        .mockResolvedValueOnce({
+          rowCount: 1,
+          rows: [
+            {
+              id: 5,
+              orderId: 31,
+              invoiceNumber: 'FAC-000123',
+              issuedAt: new Date('2026-12-23T12:00:00Z'),
+              status: 'emitida',
+              fileUrl: 'https://ejemplo.com/fac-123.pdf',
+              needsReview: false,
+            },
+          ],
+        }) // INSERT INTO invoices
+        .mockResolvedValueOnce({}); // INSERT INTO audit_logs
+
+      const res = await service.registerInvoice(31, 99, {
+        invoiceNumber: 'FAC-000123',
+        fileUrl: 'https://ejemplo.com/fac-123.pdf',
+      });
+
+      expect(res.invoice.invoiceNumber).toBe('FAC-000123');
+      expect(res.invoice.status).toBe('emitida');
+
+      const auditCall = mockPool.query.mock.calls.find((call: any[]) =>
+        call[0]?.includes('INSERT INTO audit_logs'),
+      );
+      expect(auditCall).toBeDefined();
+      expect(auditCall[1]).toContain('invoice.issued');
+
+      expect(mockNotifications.createNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 7,
+          type: 'invoice_issued',
+          link: 'my-orders',
+        }),
+      );
+      expect(mockEmailService.sendInvoiceIssuedEmail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: 'juan@demo.com',
+          invoiceNumber: 'FAC-000123',
+        }),
+      );
+    });
+
+    it('debe anular una factura emitida con motivo obligatorio y rechazar si ya fue anulada', async () => {
+      mockPool.query
+        .mockResolvedValueOnce({
+          rowCount: 1,
+          rows: [{ id: 5, order_id: 31, invoice_number: 'FAC-000123', status: 'emitida' }],
+        })
+        .mockResolvedValueOnce({
+          rowCount: 1,
+          rows: [
+            {
+              id: 5,
+              orderId: 31,
+              invoiceNumber: 'FAC-000123',
+              status: 'anulada',
+              needsReview: false,
+              voidedBy: 99,
+              voidReason: 'Error en NIT del comprador',
+            },
+          ],
+        }) // UPDATE invoices
+        .mockResolvedValueOnce({}); // INSERT INTO audit_logs
+
+      const voided = await service.voidInvoice(31, 99, { reason: 'Error en NIT del comprador' });
+      expect(voided.invoice.status).toBe('anulada');
+      expect(voided.invoice.voidReason).toBe('Error en NIT del comprador');
+
+      mockPool.query.mockResolvedValueOnce({
+        rowCount: 1,
+        rows: [{ id: 5, order_id: 31, invoice_number: 'FAC-000123', status: 'anulada' }],
+      });
+
+      await expect(
+        service.voidInvoice(31, 99, { reason: 'Intento duplicado' }),
+      ).rejects.toThrow(BadRequestException);
     });
   });
 });

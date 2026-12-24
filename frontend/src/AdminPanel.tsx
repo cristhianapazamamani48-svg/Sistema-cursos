@@ -129,6 +129,15 @@ interface SalesBookItem {
   amount: number;
   currency: string;
   status: 'pending' | 'paid' | 'failed' | 'refunded' | 'expired';
+  invoice?: {
+    id: number;
+    invoiceNumber: string;
+    issuedAt: string;
+    status: 'emitida' | 'anulada';
+    fileUrl: string;
+    needsReview: boolean;
+    voidReason: string | null;
+  } | null;
 }
 
 interface SalesBookResponse {
@@ -221,6 +230,20 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
   const [salesStatus, setSalesStatus] = useState<'paid' | 'all' | 'refunded' | 'pending' | 'failed'>('paid');
   const [exportingCsv, setExportingCsv] = useState(false);
   const [receiptModalOrderId, setReceiptModalOrderId] = useState<number | null>(null);
+
+  // Registro y anulación de facturas (Libro de Ventas)
+  const [invoiceTargetItem, setInvoiceTargetItem] = useState<SalesBookItem | null>(null);
+  const [invNumber, setInvNumber] = useState('');
+  const [invIssuedAt, setInvIssuedAt] = useState('');
+  const [invFileUrl, setInvFileUrl] = useState('');
+  const [invFileName, setInvFileName] = useState('');
+  const [savingInvoice, setSavingInvoice] = useState(false);
+
+  const [voidTargetItem, setVoidTargetItem] = useState<SalesBookItem | null>(null);
+  const [voidReason, setVoidReason] = useState('');
+  const [voidingInvoice, setVoidingInvoice] = useState(false);
+
+  const [invoicePreviewUrl, setInvoicePreviewUrl] = useState<{ url: string; title: string } | null>(null);
 
   // Órdenes filtradas
   const filteredOrders = useMemo(() => {
@@ -436,6 +459,123 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
       setActionMsg({ type: 'error', text: err.message });
     } finally {
       setRefundingOrder(false);
+    }
+  };
+
+  /* ---- Acciones facturas (Libro de Ventas) ------------------------ */
+  const openRegisterInvoiceModal = (item: SalesBookItem) => {
+    setInvoiceTargetItem(item);
+    setInvNumber(item.invoice?.status === 'anulada' ? '' : (item.invoice?.invoiceNumber || ''));
+    const today = new Date().toISOString().slice(0, 10);
+    setInvIssuedAt(today);
+    setInvFileUrl('');
+    setInvFileName('');
+  };
+
+  const handleInvoiceFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (file.type === 'application/pdf') {
+      if (file.size > 2.5 * 1024 * 1024) {
+        setActionMsg({ type: 'error', text: 'El PDF de la factura no puede superar los 2.5 MB.' });
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          setInvFileUrl(reader.result);
+          setInvFileName(file.name);
+        }
+      };
+      reader.readAsDataURL(file);
+      return;
+    }
+
+    if (file.type.startsWith('image/')) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const maxDim = 1400;
+          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return;
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          setInvFileUrl(canvas.toDataURL('image/jpeg', 0.85));
+          setInvFileName(file.name);
+        };
+        if (typeof reader.result === 'string') img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+      return;
+    }
+
+    setActionMsg({ type: 'error', text: 'Formato no válido. Sube un archivo PDF o imagen.' });
+  };
+
+  const handleRegisterInvoice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!invoiceTargetItem || savingInvoice) return;
+    if (!invNumber.trim() || !invFileUrl.trim()) {
+      setActionMsg({ type: 'error', text: 'Ingresa el número de factura y adjunta el PDF o enlace.' });
+      return;
+    }
+    setSavingInvoice(true);
+    try {
+      const res = await api(`/api/orders/${invoiceTargetItem.id}/invoice`, {
+        method: 'POST',
+        body: JSON.stringify({
+          invoiceNumber: invNumber.trim(),
+          issuedAt: invIssuedAt ? new Date(`${invIssuedAt}T12:00:00`).toISOString() : undefined,
+          fileUrl: invFileUrl.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'No se pudo registrar la factura');
+      setActionMsg({
+        type: 'success',
+        text: `Factura ${invNumber.trim()} registrada y notificada al estudiante.`,
+      });
+      setInvoiceTargetItem(null);
+      loadSalesBook();
+    } catch (err: any) {
+      setActionMsg({ type: 'error', text: err.message });
+    } finally {
+      setSavingInvoice(false);
+    }
+  };
+
+  const openVoidInvoiceModal = (item: SalesBookItem) => {
+    setVoidTargetItem(item);
+    setVoidReason('');
+  };
+
+  const handleVoidInvoice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!voidTargetItem || voidReason.trim().length < 5 || voidingInvoice) return;
+    setVoidingInvoice(true);
+    try {
+      const res = await api(`/api/orders/${voidTargetItem.id}/invoice/void`, {
+        method: 'PATCH',
+        body: JSON.stringify({ reason: voidReason.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'No se pudo anular la factura');
+      setActionMsg({
+        type: 'success',
+        text: `Factura ${voidTargetItem.invoice?.invoiceNumber || ''} anulada y registrada en bitácora.`,
+      });
+      setVoidTargetItem(null);
+      setVoidReason('');
+      loadSalesBook();
+    } catch (err: any) {
+      setActionMsg({ type: 'error', text: err.message });
+    } finally {
+      setVoidingInvoice(false);
     }
   };
 
@@ -1175,6 +1315,7 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
                       <th className="pb-3 px-3 text-right">Monto</th>
                       <th className="pb-3 px-3">Estado</th>
                       <th className="pb-3 px-3 text-center">Recibo</th>
+                      <th className="pb-3 px-3 text-center">Factura</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E4E6EA] font-medium text-[#2B2D33]">
@@ -1225,6 +1366,81 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
                             >
                               <Receipt className="w-3 h-3" />
                               <span>Ver</span>
+                            </button>
+                          ) : (
+                            <span className="text-[#9EA3AC] text-[11px]">—</span>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-3 text-center">
+                          {item.invoice ? (
+                            <div className="inline-flex flex-col items-center gap-1">
+                              <div className="flex items-center gap-1 flex-wrap justify-center">
+                                {item.invoice.status === 'emitida' ? (
+                                  <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold">
+                                    #{item.invoice.invoiceNumber}
+                                  </span>
+                                ) : (
+                                  <span
+                                    title={item.invoice.voidReason || undefined}
+                                    className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200 text-[10px] font-bold line-through"
+                                  >
+                                    #{item.invoice.invoiceNumber} Anulada
+                                  </span>
+                                )}
+                                {item.invoice.needsReview && (
+                                  <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-[9px] font-black uppercase">
+                                    En revisión
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (item.invoice!.fileUrl.startsWith('http')) {
+                                      window.open(item.invoice!.fileUrl, '_blank', 'noopener,noreferrer');
+                                    } else {
+                                      setInvoicePreviewUrl({
+                                        url: item.invoice!.fileUrl,
+                                        title: `Factura #${item.invoice!.invoiceNumber}`,
+                                      });
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#F4F5F7] hover:bg-[#2B2D33] hover:text-white text-[#2B2D33] border border-[#D1D5DB] text-[10px] font-bold transition cursor-pointer"
+                                >
+                                  <Eye className="w-2.5 h-2.5" />
+                                  <span>Ver</span>
+                                </button>
+                                {item.invoice.status === 'emitida' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openVoidInvoiceModal(item)}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-50 hover:bg-rose-600 hover:text-white text-rose-700 border border-rose-200 text-[10px] font-bold transition cursor-pointer"
+                                  >
+                                    <X className="w-2.5 h-2.5" />
+                                    <span>Anular</span>
+                                  </button>
+                                )}
+                                {item.invoice.status === 'anulada' && item.status === 'paid' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openRegisterInvoiceModal(item)}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#F2412C]/10 hover:bg-[#F2412C] hover:text-white text-[#F2412C] border border-[#F2412C]/30 text-[10px] font-bold transition cursor-pointer"
+                                  >
+                                    <FileText className="w-2.5 h-2.5" />
+                                    <span>Reemitir</span>
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          ) : item.status === 'paid' ? (
+                            <button
+                              type="button"
+                              onClick={() => openRegisterInvoiceModal(item)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#F2412C] hover:bg-[#d93824] text-white text-[11px] font-bold transition shadow-xs cursor-pointer"
+                            >
+                              <FileText className="w-3 h-3" />
+                              <span>Registrar</span>
                             </button>
                           ) : (
                             <span className="text-[#9EA3AC] text-[11px]">—</span>
@@ -2231,6 +2447,219 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
         orderId={receiptModalOrderId}
         onClose={() => setReceiptModalOrderId(null)}
       />
+
+      {/* Modal: Registrar Factura */}
+      {invoiceTargetItem && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white border border-[#D1D5DB] rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E4E6EA]">
+              <div className="flex items-center gap-2">
+                <FileText className="w-5 h-5 text-[#F2412C]" />
+                <div>
+                  <h3 className="text-base font-black text-[#2B2D33]">Registrar Factura</h3>
+                  <p className="text-[11px] text-[#555861]">
+                    Orden #{invoiceTargetItem.id} • {invoiceTargetItem.studentName}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInvoiceTargetItem(null)}
+                className="p-1.5 rounded-xl text-[#555861] hover:text-[#2B2D33] hover:bg-[#F4F5F7] transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleRegisterInvoice} className="space-y-3 text-xs">
+              <div>
+                <label className="block text-[11px] font-bold text-[#2B2D33] mb-1">
+                  Número de Factura *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={invNumber}
+                  onChange={(e) => setInvNumber(e.target.value)}
+                  placeholder="Ej. FAC-000123"
+                  className="w-full px-3 py-2 rounded-xl border border-[#D1D5DB] bg-white text-[#2B2D33] font-medium focus:outline-hidden focus:border-[#F2412C]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-[#2B2D33] mb-1">
+                  Fecha de Emisión
+                </label>
+                <input
+                  type="date"
+                  value={invIssuedAt}
+                  onChange={(e) => setInvIssuedAt(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-[#D1D5DB] bg-white text-[#2B2D33] font-medium focus:outline-hidden focus:border-[#F2412C]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-[#2B2D33] mb-1">
+                  Archivo PDF / Imagen o Enlace de la Factura *
+                </label>
+                <label className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border border-dashed border-[#D1D5DB] bg-[#F8F9FA] hover:border-[#F2412C] text-[#2B2D33] font-bold cursor-pointer transition mb-2">
+                  <Upload className="w-4 h-4 text-[#F2412C]" />
+                  <span>{invFileName ? invFileName : 'Subir PDF o imagen (máx. 2.5 MB)'}</span>
+                  <input
+                    type="file"
+                    accept="application/pdf,image/*"
+                    onChange={handleInvoiceFileChange}
+                    className="hidden"
+                  />
+                </label>
+                <input
+                  type="text"
+                  value={invFileUrl.startsWith('data:') ? '' : invFileUrl}
+                  onChange={(e) => {
+                    setInvFileUrl(e.target.value);
+                    setInvFileName('');
+                  }}
+                  placeholder="O pega un enlace externo https://..."
+                  className="w-full px-3 py-2 rounded-xl border border-[#D1D5DB] bg-white text-[#2B2D33] text-xs focus:outline-hidden focus:border-[#F2412C]"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#E4E6EA]">
+                <button
+                  type="button"
+                  onClick={() => setInvoiceTargetItem(null)}
+                  className="px-4 py-2 rounded-xl border border-[#D1D5DB] text-[#555861] font-bold hover:bg-[#E4E6EA] transition cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingInvoice}
+                  className="px-4 py-2 rounded-xl bg-[#F2412C] hover:bg-[#d93824] text-white font-bold transition shadow-xs cursor-pointer disabled:opacity-50"
+                >
+                  {savingInvoice ? 'Guardando...' : 'Guardar y Notificar'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Anular Factura */}
+      {voidTargetItem && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white border border-[#D1D5DB] rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E4E6EA]">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-5 h-5 text-rose-600" />
+                <div>
+                  <h3 className="text-base font-black text-[#2B2D33]">Anular Factura</h3>
+                  <p className="text-[11px] text-[#555861]">
+                    Factura #{voidTargetItem.invoice?.invoiceNumber} • Orden #{voidTargetItem.id}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVoidTargetItem(null)}
+                className="p-1.5 rounded-xl text-[#555861] hover:text-[#2B2D33] hover:bg-[#F4F5F7] transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleVoidInvoice} className="space-y-3 text-xs">
+              <p className="text-[#555861]">
+                Esta acción marcará la factura como <strong className="text-rose-600">anulada</strong> y quedará registrada en la bitácora de auditoría.
+              </p>
+              <div>
+                <label className="block text-[11px] font-bold text-[#2B2D33] mb-1">
+                  Motivo de anulación * (mínimo 5 caracteres)
+                </label>
+                <textarea
+                  required
+                  minLength={5}
+                  rows={3}
+                  value={voidReason}
+                  onChange={(e) => setVoidReason(e.target.value)}
+                  placeholder="Ej. Error en NIT del cliente / Reembolso procesado"
+                  className="w-full px-3 py-2 rounded-xl border border-[#D1D5DB] bg-white text-[#2B2D33] focus:outline-hidden focus:border-rose-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#E4E6EA]">
+                <button
+                  type="button"
+                  onClick={() => setVoidTargetItem(null)}
+                  className="px-4 py-2 rounded-xl border border-[#D1D5DB] text-[#555861] font-bold hover:bg-[#E4E6EA] transition cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={voidingInvoice || voidReason.trim().length < 5}
+                  className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold transition shadow-xs cursor-pointer disabled:opacity-50"
+                >
+                  {voidingInvoice ? 'Anulando...' : 'Confirmar Anulación'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Vista Previa de Factura */}
+      {invoicePreviewUrl && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white border border-[#D1D5DB] rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E4E6EA]">
+              <div className="flex items-center gap-2">
+                <FileText className="w-5 h-5 text-[#F2412C]" />
+                <h3 className="text-base font-black text-[#2B2D33]">{invoicePreviewUrl.title}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInvoicePreviewUrl(null)}
+                className="p-1.5 rounded-xl text-[#555861] hover:text-[#2B2D33] hover:bg-slate-100 transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="bg-[#F8F9FA] rounded-2xl p-4 flex items-center justify-center max-h-[70vh] overflow-auto border border-[#D1D5DB]">
+              {invoicePreviewUrl.url.startsWith('data:application/pdf') || /\.pdf(\?|$)/i.test(invoicePreviewUrl.url) ? (
+                <iframe
+                  src={invoicePreviewUrl.url}
+                  title={invoicePreviewUrl.title}
+                  className="w-full h-[55vh] rounded-xl border border-[#D1D5DB] bg-white"
+                />
+              ) : (
+                <img
+                  src={invoicePreviewUrl.url}
+                  alt={invoicePreviewUrl.title}
+                  className="max-h-[60vh] max-w-full rounded-xl object-contain shadow-sm"
+                />
+              )}
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <a
+                href={invoicePreviewUrl.url}
+                download={`${invoicePreviewUrl.title.replace(/\s+/g, '_')}`}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#F2412C] hover:bg-[#d93824] text-white text-xs font-bold rounded-xl transition"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Descargar</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => setInvoicePreviewUrl(null)}
+                className="px-4 py-2 bg-[#2B2D33] hover:bg-[#1E2024] text-white text-xs font-bold rounded-xl transition cursor-pointer"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
     </div>
   );

@@ -1,4 +1,4 @@
-import { pgTable, bigint, text, integer, numeric, timestamp, jsonb } from 'drizzle-orm/pg-core';
+import { pgTable, bigint, text, integer, numeric, boolean, timestamp, jsonb } from 'drizzle-orm/pg-core';
 import { users } from './users.schema';
 import { courses } from './courses.schema';
 
@@ -86,6 +86,25 @@ export const refunds = pgTable('refunds', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const invoices = pgTable('invoices', {
+  id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+  orderId: bigint('order_id', { mode: 'number' })
+    .notNull()
+    .unique()
+    .references(() => orders.id, { onDelete: 'cascade' }),
+  invoiceNumber: text('invoice_number').notNull(),
+  issuedAt: timestamp('issued_at', { withTimezone: true }).notNull().defaultNow(),
+  status: text('status', { enum: ['emitida', 'anulada'] }).notNull().default('emitida'),
+  fileUrl: text('file_url').notNull(),
+  needsReview: boolean('needs_review').notNull().default(false),
+  voidedBy: bigint('voided_by', { mode: 'number' }).references(() => users.id),
+  voidReason: text('void_reason'),
+  voidedAt: timestamp('voided_at', { withTimezone: true }),
+  createdBy: bigint('created_by', { mode: 'number' }).references(() => users.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export type Order = typeof orders.$inferSelect;
 export type NewOrder = typeof orders.$inferInsert;
 export type Transaction = typeof transactions.$inferSelect;
@@ -94,3 +113,5 @@ export type PaymentSetting = typeof paymentSettings.$inferSelect;
 export type NewPaymentSetting = typeof paymentSettings.$inferInsert;
 export type Refund = typeof refunds.$inferSelect;
 export type NewRefund = typeof refunds.$inferInsert;
+export type Invoice = typeof invoices.$inferSelect;
+export type NewInvoice = typeof invoices.$inferInsert;

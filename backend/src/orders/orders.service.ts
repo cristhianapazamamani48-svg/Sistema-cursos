@@ -20,6 +20,8 @@ import {
   AdminEnrollDto,
   RejectOrderDto,
   RefundOrderDto,
+  RegisterInvoiceDto,
+  VoidInvoiceDto,
 } from './dto/order.dto';
 import { NotificationsService } from '../notifications/notifications.service';
 import { EmailService } from '../email/email.service';
@@ -455,6 +457,18 @@ export class OrdersService {
         ? Number(enrollCancelRes.rows[0].id)
         : null;
 
+      // Si existe una factura emitida asociada a la orden, marcarla para revisión
+      const invoiceReviewRes = await client.query(
+        `UPDATE invoices
+            SET needs_review = true,
+                updated_at   = $1
+          WHERE order_id = $2
+            AND status = 'emitida'
+          RETURNING id, invoice_number;`,
+        [now, orderId],
+      );
+      const invoiceMarkedForReview = (invoiceReviewRes.rowCount ?? 0) > 0;
+
       await client.query(
         `INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata, created_at)
          VALUES ($1, $2, $3, $4, $5, $6);`,
@@ -470,6 +484,7 @@ export class OrdersService {
             currency: order.currency || 'BOB',
             reason: cleanReason,
             cancelledEnrollmentId,
+            invoiceMarkedForReview,
           }),
           now,
         ],
@@ -518,6 +533,193 @@ export class OrdersService {
     } finally {
       client.release();
     }
+  }
+
+  /**
+   * 3c. Registrar factura emitida para una orden pagada (Admin / Superadmin)
+   * Notifica al estudiante en la app y por correo electrónico.
+   */
+  async registerInvoice(orderId: number, adminId: number, dto: RegisterInvoiceDto) {
+    const orderRes = await this.pool.query(
+      `SELECT o.id, o.user_id, o.course_id, o.amount, o.currency, o.status,
+              c.title as course_title, u.email as user_email, u.full_name as user_full_name
+         FROM orders o
+         LEFT JOIN courses c ON c.id = o.course_id
+         LEFT JOIN users u ON u.id = o.user_id
+        WHERE o.id = $1
+        LIMIT 1;`,
+      [orderId],
+    );
+
+    if (orderRes.rowCount === 0) {
+      throw new NotFoundException(`Orden #${orderId} no encontrada`);
+    }
+
+    const order = orderRes.rows[0];
+    if (order.status !== 'paid') {
+      throw new BadRequestException(
+        `Solo se pueden registrar facturas para órdenes pagadas (estado actual: '${order.status}')`,
+      );
+    }
+
+    const existingRes = await this.pool.query(
+      `SELECT id, status FROM invoices WHERE order_id = $1 LIMIT 1;`,
+      [orderId],
+    );
+
+    if (existingRes.rowCount && existingRes.rowCount > 0 && existingRes.rows[0].status === 'emitida') {
+      throw new ConflictException(`La orden #${orderId} ya tiene una factura emitida registrada`);
+    }
+
+    const issuedAtDate = dto.issuedAt ? new Date(dto.issuedAt) : new Date();
+    const invoiceNumber = dto.invoiceNumber.trim();
+    const fileUrl = dto.fileUrl.trim();
+
+    let invoice;
+    if (existingRes.rowCount && existingRes.rowCount > 0) {
+      const updRes = await this.pool.query(
+        `UPDATE invoices
+            SET invoice_number = $1,
+                issued_at      = $2,
+                status         = 'emitida',
+                file_url       = $3,
+                needs_review   = false,
+                voided_by      = NULL,
+                void_reason    = NULL,
+                voided_at      = NULL,
+                created_by     = $4,
+                updated_at     = now()
+          WHERE order_id = $5
+          RETURNING id, order_id as "orderId", invoice_number as "invoiceNumber",
+                    issued_at as "issuedAt", status, file_url as "fileUrl",
+                    needs_review as "needsReview", created_at as "createdAt";`,
+        [invoiceNumber, issuedAtDate, fileUrl, adminId, orderId],
+      );
+      invoice = updRes.rows[0];
+    } else {
+      const insRes = await this.pool.query(
+        `INSERT INTO invoices (order_id, invoice_number, issued_at, status, file_url, created_by)
+         VALUES ($1, $2, $3, 'emitida', $4, $5)
+         RETURNING id, order_id as "orderId", invoice_number as "invoiceNumber",
+                   issued_at as "issuedAt", status, file_url as "fileUrl",
+                   needs_review as "needsReview", created_at as "createdAt";`,
+        [orderId, invoiceNumber, issuedAtDate, fileUrl, adminId],
+      );
+      invoice = insRes.rows[0];
+    }
+
+    await this.pool
+      .query(
+        `INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata, created_at)
+         VALUES ($1, $2, $3, $4, $5, now());`,
+        [
+          adminId,
+          'invoice.issued',
+          'invoices',
+          invoice.id,
+          JSON.stringify({ orderId, invoiceNumber, issuedAt: issuedAtDate.toISOString() }),
+        ],
+      )
+      .catch(() => {});
+
+    const courseTitle = order.course_title || `Curso #${order.course_id}`;
+    await this.notificationsService?.createNotification({
+      userId: Number(order.user_id),
+      type: 'invoice_issued',
+      title: 'Factura emitida',
+      message: `Tu factura N° ${invoiceNumber} por "${courseTitle}" ya está disponible en Mis pagos.`,
+      link: 'my-orders',
+      metadata: { orderId, invoiceId: Number(invoice.id), invoiceNumber },
+    });
+
+    if (order.user_email) {
+      const formattedDate = issuedAtDate.toLocaleDateString('es-BO', {
+        day: '2-digit',
+        month: 'long',
+        year: 'numeric',
+      });
+      await this.emailService
+        ?.sendInvoiceIssuedEmail({
+          to: order.user_email,
+          fullName: order.user_full_name || order.user_email.split('@')[0],
+          courseTitle,
+          invoiceNumber,
+          amount: order.amount,
+          currency: order.currency || 'BOB',
+          issuedAt: formattedDate,
+          invoiceUrl: /^https?:\/\//i.test(fileUrl) ? fileUrl : null,
+        })
+        .catch(() => {});
+    }
+
+    return {
+      message: `Factura N° ${invoiceNumber} registrada y notificada correctamente`,
+      invoice,
+    };
+  }
+
+  /**
+   * 3d. Anular factura emitida con motivo obligatorio y registro en bitácora (Admin / Superadmin)
+   */
+  async voidInvoice(orderId: number, adminId: number, dto: VoidInvoiceDto) {
+    const cleanReason = dto.reason?.trim();
+    if (!cleanReason || cleanReason.length < 5) {
+      throw new BadRequestException('El motivo de anulación es obligatorio (mínimo 5 caracteres)');
+    }
+
+    const existingRes = await this.pool.query(
+      `SELECT id, invoice_number, status FROM invoices WHERE order_id = $1 LIMIT 1;`,
+      [orderId],
+    );
+
+    if (existingRes.rowCount === 0) {
+      throw new NotFoundException(`No existe una factura registrada para la orden #${orderId}`);
+    }
+
+    const existing = existingRes.rows[0];
+    if (existing.status === 'anulada') {
+      throw new BadRequestException('Esta factura ya fue anulada previamente');
+    }
+
+    const updRes = await this.pool.query(
+      `UPDATE invoices
+          SET status       = 'anulada',
+              needs_review = false,
+              voided_by    = $1,
+              void_reason  = $2,
+              voided_at    = now(),
+              updated_at   = now()
+        WHERE id = $3
+        RETURNING id, order_id as "orderId", invoice_number as "invoiceNumber",
+                  issued_at as "issuedAt", status, file_url as "fileUrl",
+                  needs_review as "needsReview", voided_by as "voidedBy",
+                  void_reason as "voidReason", voided_at as "voidedAt";`,
+      [adminId, cleanReason, existing.id],
+    );
+    const voided = updRes.rows[0];
+
+    await this.pool
+      .query(
+        `INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata, created_at)
+         VALUES ($1, $2, $3, $4, $5, now());`,
+        [
+          adminId,
+          'invoice.voided',
+          'invoices',
+          existing.id,
+          JSON.stringify({
+            orderId,
+            invoiceNumber: existing.invoice_number,
+            reason: cleanReason,
+          }),
+        ],
+      )
+      .catch(() => {});
+
+    return {
+      message: `Factura N° ${existing.invoice_number} anulada correctamente`,
+      invoice: voided,
+    };
   }
 
   /**
@@ -1038,10 +1240,18 @@ export class OrdersService {
         o.created_at as "createdAt",
         r.reason as "refundReason",
         r.created_at as "refundedAt",
+        inv.id as "invoiceId",
+        inv.invoice_number as "invoiceNumber",
+        inv.issued_at as "invoiceIssuedAt",
+        inv.status as "invoiceStatus",
+        inv.file_url as "invoiceFileUrl",
+        inv.needs_review as "invoiceNeedsReview",
+        inv.void_reason as "invoiceVoidReason",
         c.title as "courseTitle",
         c.slug as "courseSlug"
       FROM orders o
       LEFT JOIN refunds r ON r.order_id = o.id
+      LEFT JOIN invoices inv ON inv.order_id = o.id
       LEFT JOIN courses c ON c.id = o.course_id
       WHERE o.user_id = $1
       ORDER BY o.created_at DESC;`,
@@ -1105,10 +1315,18 @@ export class OrdersService {
            c.title as "courseTitle",
            o.amount,
            o.currency,
-           o.status
+           o.status,
+           inv.id as "invoiceId",
+           inv.invoice_number as "invoiceNumber",
+           inv.issued_at as "invoiceIssuedAt",
+           inv.status as "invoiceStatus",
+           inv.file_url as "invoiceFileUrl",
+           inv.needs_review as "invoiceNeedsReview",
+           inv.void_reason as "invoiceVoidReason"
          FROM orders o
          LEFT JOIN users u ON u.id = o.user_id
          LEFT JOIN courses c ON c.id = o.course_id
+         LEFT JOIN invoices inv ON inv.order_id = o.id
          ${whereClause}
          ORDER BY COALESCE(o.confirmed_at, o.created_at) DESC, o.id DESC
          LIMIT 1000;`,
@@ -1138,6 +1356,17 @@ export class OrdersService {
         amount: Number(r.amount) || 0,
         currency: r.currency || 'BOB',
         status: r.status,
+        invoice: r.invoiceId
+          ? {
+              id: Number(r.invoiceId),
+              invoiceNumber: r.invoiceNumber,
+              issuedAt: r.invoiceIssuedAt,
+              status: r.invoiceStatus,
+              fileUrl: r.invoiceFileUrl,
+              needsReview: Boolean(r.invoiceNeedsReview),
+              voidReason: r.invoiceVoidReason || null,
+            }
+          : null,
       };
     });
 

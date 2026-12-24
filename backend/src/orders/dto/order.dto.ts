@@ -74,3 +74,33 @@ export const refundOrderSchema = z.object({
     .max(1000, 'El motivo no puede superar los 1000 caracteres'),
 });
 export type RefundOrderDto = z.infer<typeof refundOrderSchema>;
+
+export const registerInvoiceSchema = z.object({
+  invoiceNumber: z
+    .string()
+    .trim()
+    .min(1, 'El número de factura es obligatorio')
+    .max(80, 'El número de factura es demasiado largo'),
+  issuedAt: z
+    .string()
+    .trim()
+    .optional()
+    .refine(
+      (val) => !val || !Number.isNaN(new Date(val).getTime()),
+      'Fecha de emisión inválida',
+    ),
+  fileUrl: receiptOrMediaSchema.refine(
+    (val) => val.length > 0,
+    'Debes adjuntar el PDF, imagen o enlace de la factura',
+  ),
+});
+export type RegisterInvoiceDto = z.infer<typeof registerInvoiceSchema>;
+
+export const voidInvoiceSchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(5, 'El motivo de anulación debe tener al menos 5 caracteres')
+    .max(1000, 'El motivo de anulación no puede superar los 1000 caracteres'),
+});
+export type VoidInvoiceDto = z.infer<typeof voidInvoiceSchema>;

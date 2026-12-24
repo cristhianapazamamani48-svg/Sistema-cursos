@@ -8,6 +8,7 @@ import {
   renderCertificateIssuedEmail,
   renderPasswordResetEmail,
   renderEmailVerificationEmail,
+  renderInvoiceIssuedEmail,
 } from './email.templates';
 
 export interface SendEmailPayload {
@@ -189,6 +190,20 @@ export class EmailService {
       verifyUrl: params.verifyUrl,
       expiresMinutes: 60,
     });
+    return this.sendMail({ to: params.to, ...rendered });
+  }
+
+  async sendInvoiceIssuedEmail(params: {
+    to: string;
+    fullName: string;
+    courseTitle: string;
+    invoiceNumber: string;
+    amount: string | number;
+    currency: string;
+    issuedAt: string;
+    invoiceUrl?: string | null;
+  }) {
+    const rendered = renderInvoiceIssuedEmail(params);
     return this.sendMail({ to: params.to, ...rendered });
   }
 }
