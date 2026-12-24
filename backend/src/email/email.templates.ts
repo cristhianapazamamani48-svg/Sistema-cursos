@@ -203,3 +203,69 @@ export function renderCertificateIssuedEmail(params: {
   });
   return { subject, html, text };
 }
+
+export function renderPasswordResetEmail(params: {
+  fullName: string;
+  resetUrl: string;
+  expiresMinutes?: number;
+}) {
+  const safeName = escapeHtml(params.fullName);
+  const safeUrl = escapeHtml(params.resetUrl);
+  const mins = params.expiresMinutes ?? 60;
+  const subject = 'Restablece tu contraseña — EducaSuite 360';
+  const text = `Hola ${params.fullName}, recibimos una solicitud para restablecer tu contraseña. Usa este enlace (válido por ${mins} minutos, un solo uso): ${params.resetUrl}`;
+
+  const html = wrapEmailLayout({
+    title: subject,
+    badge: 'Recuperación de Clave',
+    bodyHtml: `
+      <h1 style="margin:0 0 12px 0;font-size:18px;font-weight:800;color:#2B2D33;">Restablecer contraseña</h1>
+      <p style="margin:0 0 14px 0;color:#555861;">
+        Hola <strong>${safeName}</strong>, recibimos una solicitud para cambiar la contraseña de tu cuenta en EducaSuite 360.
+      </p>
+      <p style="margin:0 0 18px 0;">
+        <a href="${safeUrl}" style="display:inline-block;background-color:#F2412C;color:#FFFFFF;text-decoration:none;font-weight:800;font-size:13px;padding:12px 20px;border-radius:10px;">
+          Restablecer mi contraseña
+        </a>
+      </p>
+      <p style="margin:0 0 10px 0;font-size:12px;color:#636870;">
+        Este enlace expira en <strong>${mins} minutos</strong> y puede utilizarse una sola vez. Si no solicitaste este cambio, puedes ignorar este mensaje.
+      </p>
+      <p style="margin:0;font-size:11px;color:#9EA3AC;word-break:break-all;">${safeUrl}</p>
+    `,
+  });
+  return { subject, html, text };
+}
+
+export function renderEmailVerificationEmail(params: {
+  fullName: string;
+  verifyUrl: string;
+  expiresMinutes?: number;
+}) {
+  const safeName = escapeHtml(params.fullName);
+  const safeUrl = escapeHtml(params.verifyUrl);
+  const mins = params.expiresMinutes ?? 60;
+  const subject = 'Verifica tu correo electrónico — EducaSuite 360';
+  const text = `Hola ${params.fullName}, confirma tu correo electrónico en EducaSuite 360 con este enlace (válido por ${mins} minutos): ${params.verifyUrl}`;
+
+  const html = wrapEmailLayout({
+    title: subject,
+    badge: 'Verificación de Correo',
+    bodyHtml: `
+      <h1 style="margin:0 0 12px 0;font-size:18px;font-weight:800;color:#2B2D33;">Confirma tu correo electrónico</h1>
+      <p style="margin:0 0 14px 0;color:#555861;">
+        Hola <strong>${safeName}</strong>, haz clic en el siguiente botón para verificar tu dirección de correo en EducaSuite 360.
+      </p>
+      <p style="margin:0 0 18px 0;">
+        <a href="${safeUrl}" style="display:inline-block;background-color:#2B2D33;color:#FFFFFF;text-decoration:none;font-weight:800;font-size:13px;padding:12px 20px;border-radius:10px;">
+          Verificar correo electrónico
+        </a>
+      </p>
+      <p style="margin:0 0 10px 0;font-size:12px;color:#636870;">
+        El enlace es válido por <strong>${mins} minutos</strong> y de un solo uso.
+      </p>
+      <p style="margin:0;font-size:11px;color:#9EA3AC;word-break:break-all;">${safeUrl}</p>
+    `,
+  });
+  return { subject, html, text };
+}

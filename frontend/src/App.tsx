@@ -48,6 +48,7 @@ import NotificationBell, { type NotificationItem } from './NotificationBell';
 import CheckoutView, { type CheckoutCourse, type CheckoutExistingOrder } from './CheckoutView';
 import SaleReceiptModal from './SaleReceiptModal';
 import LegalPageView, { type LegalDocKey, LEGAL_VERSION } from './LegalPageView';
+import AuthRecoveryView, { type AuthRecoveryRoute } from './AuthRecoveryView';
 import ConfettiCelebration from './ConfettiCelebration';
 import LoadingSkeleton from './LoadingSkeleton';
 import EmptyState from './EmptyState';
@@ -216,6 +217,17 @@ export default function App() {
     if (path === '/reembolsos') return 'reembolsos';
     return null;
   });
+  const [authRecoveryRoute, setAuthRecoveryRoute] = useState<AuthRecoveryRoute | null>(() => {
+    const path = window.location.pathname.replace(/\/+$/, '');
+    if (path === '/recuperar-clave') return 'forgot';
+    if (path === '/restablecer-clave') return 'reset';
+    if (path === '/verificar-correo') return 'verify';
+    return null;
+  });
+  const [recoveryToken, setRecoveryToken] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('token');
+  });
   const [authMsg, setAuthMsg] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
   const [toast, setToast] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
 
@@ -244,15 +256,67 @@ export default function App() {
 
     const handlePopState = () => {
       const path = window.location.pathname.replace(/\/+$/, '');
-      if (path === '/terminos') setLegalRoute('terminos');
-      else if (path === '/privacidad') setLegalRoute('privacidad');
-      else if (path === '/reembolsos') setLegalRoute('reembolsos');
-      else setLegalRoute(null);
+      const urlParams = new URLSearchParams(window.location.search);
+      if (path === '/terminos') {
+        setLegalRoute('terminos');
+        setAuthRecoveryRoute(null);
+      } else if (path === '/privacidad') {
+        setLegalRoute('privacidad');
+        setAuthRecoveryRoute(null);
+      } else if (path === '/reembolsos') {
+        setLegalRoute('reembolsos');
+        setAuthRecoveryRoute(null);
+      } else if (path === '/recuperar-clave') {
+        setAuthRecoveryRoute('forgot');
+        setLegalRoute(null);
+      } else if (path === '/restablecer-clave') {
+        setAuthRecoveryRoute('reset');
+        setRecoveryToken(urlParams.get('token'));
+        setLegalRoute(null);
+      } else if (path === '/verificar-correo') {
+        setAuthRecoveryRoute('verify');
+        setRecoveryToken(urlParams.get('token'));
+        setLegalRoute(null);
+      } else {
+        setLegalRoute(null);
+        setAuthRecoveryRoute(null);
+      }
     };
 
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
+
+  const navigateToAuthRecovery = (route: AuthRecoveryRoute) => {
+    const pathMap: Record<AuthRecoveryRoute, string> = {
+      forgot: '/recuperar-clave',
+      reset: '/restablecer-clave',
+      verify: '/verificar-correo',
+    };
+    const targetPath = pathMap[route];
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState({}, '', targetPath);
+    }
+    setLegalRoute(null);
+    setAuthRecoveryRoute(route);
+    setRecoveryToken(null);
+    setAuthModalOpen(false);
+    setIsFullScreenLogin(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const exitAuthRecovery = (openLoginAfter = false) => {
+    if (window.location.pathname !== '/') {
+      window.history.pushState({}, '', '/');
+    }
+    setAuthRecoveryRoute(null);
+    setRecoveryToken(null);
+    if (openLoginAfter) {
+      setAuthMode('login');
+      setAuthMsg(null);
+      setAuthModalOpen(true);
+    }
+  };
 
   const navigateToLegalPage = (doc: LegalDocKey) => {
     const targetPath = `/${doc}`;
@@ -1305,7 +1369,18 @@ export default function App() {
             </div>
 
             <div>
-              <label className="text-xs font-bold text-[#2B2D33] block mb-1.5">Contraseña</label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-bold text-[#2B2D33]">Contraseña</label>
+                {authMode === 'login' && (
+                  <button
+                    type="button"
+                    onClick={() => navigateToAuthRecovery('forgot')}
+                    className="text-[11px] font-bold text-[#F2412C] hover:underline cursor-pointer"
+                  >
+                    ¿Olvidaste tu clave?
+                  </button>
+                )}
+              </div>
               <input
                 type="password"
                 required
@@ -1485,7 +1560,58 @@ export default function App() {
         </div>
       )}
 
-      {legalRoute ? (
+      {authRecoveryRoute ? (
+        <div className="flex-1 flex flex-col min-w-0">
+          <PublicHeader
+            activeTab="landing"
+            onNavigate={(tab) => {
+              exitAuthRecovery(false);
+              setActiveTab(tab);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onOpenLogin={() => exitAuthRecovery(true)}
+            onOpenRegister={() => {
+              exitAuthRecovery(false);
+              setAuthMode('register');
+              setAuthMsg(null);
+              setAuthModalOpen(true);
+            }}
+            onOpenVerify={(code) => {
+              if (code) setVerifyCertificateCode(code);
+              setIsVerifyModalOpen(true);
+            }}
+          />
+
+          <main className="flex-1">
+            <AuthRecoveryView
+              mode={authRecoveryRoute}
+              initialToken={recoveryToken}
+              onBackToLogin={() => exitAuthRecovery(true)}
+              onGoHome={() => exitAuthRecovery(false)}
+            />
+          </main>
+
+          <PublicFooter
+            onNavigate={(tab) => {
+              exitAuthRecovery(false);
+              setActiveTab(tab);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onOpenLogin={() => exitAuthRecovery(true)}
+            onOpenRegister={() => {
+              exitAuthRecovery(false);
+              setAuthMode('register');
+              setAuthMsg(null);
+              setAuthModalOpen(true);
+            }}
+            onOpenVerify={(code) => {
+              if (code) setVerifyCertificateCode(code);
+              setIsVerifyModalOpen(true);
+            }}
+            onNavigateLegal={(doc) => navigateToLegalPage(doc)}
+          />
+        </div>
+      ) : legalRoute ? (
         <div className="flex-1 flex flex-col min-w-0">
           <PublicHeader
             activeTab="landing"
@@ -2624,7 +2750,18 @@ export default function App() {
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-bold text-[#555861]">Contraseña</label>
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-[#555861]">Contraseña</label>
+                  {authMode === 'login' && (
+                    <button
+                      type="button"
+                      onClick={() => navigateToAuthRecovery('forgot')}
+                      className="text-[11px] font-bold text-[#F2412C] hover:underline cursor-pointer"
+                    >
+                      ¿Olvidaste tu clave?
+                    </button>
+                  )}
+                </div>
                 <input
                   type="password"
                   required

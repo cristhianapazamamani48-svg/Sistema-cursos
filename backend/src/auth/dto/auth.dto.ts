@@ -30,3 +30,34 @@ export const googleLoginSchema = z.object({
 });
 
 export type GoogleLoginDto = z.infer<typeof googleLoginSchema>;
+
+export const requestPasswordResetSchema = z.object({
+  email: z.string().email('Email inválido').toLowerCase().trim(),
+});
+
+export type RequestPasswordResetDto = z.infer<typeof requestPasswordResetSchema>;
+
+export const resetPasswordSchema = z
+  .object({
+    token: z.string().trim().min(16, 'Token de recuperación inválido'),
+    newPassword: z.string().min(8, 'La contraseña debe tener al menos 8 caracteres'),
+    confirmPassword: z.string().min(8, 'Confirma tu nueva contraseña'),
+  })
+  .refine((data) => data.newPassword === data.confirmPassword, {
+    message: 'Las contraseñas no coinciden',
+    path: ['confirmPassword'],
+  });
+
+export type ResetPasswordDto = z.infer<typeof resetPasswordSchema>;
+
+export const requestEmailVerificationSchema = z.object({
+  email: z.string().email('Email inválido').toLowerCase().trim(),
+});
+
+export type RequestEmailVerificationDto = z.infer<typeof requestEmailVerificationSchema>;
+
+export const verifyEmailSchema = z.object({
+  token: z.string().trim().min(16, 'Token de verificación inválido'),
+});
+
+export type VerifyEmailDto = z.infer<typeof verifyEmailSchema>;

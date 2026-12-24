@@ -6,6 +6,8 @@ import {
   renderPaymentRejectedEmail,
   renderRefundEmail,
   renderCertificateIssuedEmail,
+  renderPasswordResetEmail,
+  renderEmailVerificationEmail,
 } from './email.templates';
 
 export interface SendEmailPayload {
@@ -168,6 +170,24 @@ export class EmailService {
       code: params.code,
       workloadHours: params.workloadHours,
       verifyUrl,
+    });
+    return this.sendMail({ to: params.to, ...rendered });
+  }
+
+  async sendPasswordResetEmail(params: { to: string; fullName: string; resetUrl: string }) {
+    const rendered = renderPasswordResetEmail({
+      fullName: params.fullName,
+      resetUrl: params.resetUrl,
+      expiresMinutes: 60,
+    });
+    return this.sendMail({ to: params.to, ...rendered });
+  }
+
+  async sendEmailVerificationEmail(params: { to: string; fullName: string; verifyUrl: string }) {
+    const rendered = renderEmailVerificationEmail({
+      fullName: params.fullName,
+      verifyUrl: params.verifyUrl,
+      expiresMinutes: 60,
     });
     return this.sendMail({ to: params.to, ...rendered });
   }

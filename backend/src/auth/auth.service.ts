@@ -11,7 +11,7 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { eq, and, gt, lte } from 'drizzle-orm';
+import { eq, and, gt, lte, isNull } from 'drizzle-orm';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { OAuth2Client } from 'google-auth-library';
@@ -19,10 +19,17 @@ import { DRIZZLE_DB, DrizzleDb } from '../database/database.provider';
 import {
   users,
   sessions,
+  userTokens,
   User,
   Session,
+  UserTokenType,
 } from '../database/schema/users.schema';
-import { RegisterDto, LoginDto, CURRENT_LEGAL_VERSION } from './dto/auth.dto';
+import {
+  RegisterDto,
+  LoginDto,
+  ResetPasswordDto,
+  CURRENT_LEGAL_VERSION,
+} from './dto/auth.dto';
 import { EmailService } from '../email/email.service';
 
 // Hash bcrypt ficticio de 12 rondas para mitigar ataques de temporización/enumeración
@@ -132,6 +139,22 @@ export class AuthService {
     await this.emailService
       ?.sendWelcomeEmail({ to: newUser.email, fullName: newUser.fullName })
       .catch(() => {});
+
+    // Emitir token inicial de verificación de correo (1 h, un solo uso) sin bloquear el registro
+    try {
+      const verifyRawToken = await this.createSingleUseToken(newUser.id, 'verify_email');
+      const frontendUrl = this.getFrontendBaseUrl();
+      await this.emailService
+        ?.sendEmailVerificationEmail({
+          to: newUser.email,
+          fullName: newUser.fullName,
+          verifyUrl: `${frontendUrl}/verificar-correo?token=${encodeURIComponent(verifyRawToken)}`,
+        })
+        .catch(() => {});
+    } catch {
+      // No interrumpir el registro si falla el envío de verificación
+    }
+
     return safeUser;
   }
 
@@ -387,5 +410,207 @@ export class AuthService {
 
     const { passwordHash: _, ...safeUser } = user;
     return safeUser;
+  }
+
+  private getFrontendBaseUrl(): string {
+    return (
+      this.configService.get<string>('FRONTEND_URL', 'http://localhost:5173') ||
+      'http://localhost:5173'
+    ).replace(/\/+$/, '');
+  }
+
+  /**
+   * Invalida cualquier token activo previo de (userId, type) e inserta un nuevo token
+   * SHA-256 con expiración de 1 hora en la misma transacción.
+   */
+  async createSingleUseToken(userId: number, type: UserTokenType): Promise<string> {
+    const rawToken = this.generateSecureToken(32);
+    const tokenHash = this.hashToken(rawToken);
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + 60 * 60 * 1000); // 1 hora
+
+    await this.db.transaction(async (tx) => {
+      await tx
+        .update(userTokens)
+        .set({ usedAt: now })
+        .where(
+          and(
+            eq(userTokens.userId, userId),
+            eq(userTokens.type, type),
+            isNull(userTokens.usedAt),
+          ),
+        );
+
+      await tx.insert(userTokens).values({
+        userId,
+        type,
+        tokenHash,
+        expiresAt,
+      });
+    });
+
+    return rawToken;
+  }
+
+  /**
+   * Solicitar enlace de recuperación de clave.
+   * Devuelve exactamente la misma respuesta exista o no el correo.
+   */
+  async requestPasswordReset(email: string): Promise<{ message: string }> {
+    const genericResponse = {
+      message:
+        'Si el correo se encuentra registrado, recibirás un enlace para restablecer tu contraseña (válido por 1 hora).',
+    };
+
+    const normalizedEmail = email.toLowerCase().trim();
+    const [user] = await this.db
+      .select({
+        id: users.id,
+        email: users.email,
+        fullName: users.fullName,
+        isActive: users.isActive,
+      })
+      .from(users)
+      .where(eq(users.email, normalizedEmail))
+      .limit(1);
+
+    if (!user || !user.isActive) {
+      return genericResponse;
+    }
+
+    const rawToken = await this.createSingleUseToken(user.id, 'reset_password');
+    const resetUrl = `${this.getFrontendBaseUrl()}/restablecer-clave?token=${encodeURIComponent(rawToken)}`;
+
+    await this.emailService
+      ?.sendPasswordResetEmail({
+        to: user.email,
+        fullName: user.fullName,
+        resetUrl,
+      })
+      .catch(() => {});
+
+    return genericResponse;
+  }
+
+  /**
+   * Restablece la contraseña usando un token válido de un solo uso y cierra todas las sesiones del usuario.
+   */
+  async resetPassword(dto: ResetPasswordDto): Promise<{ message: string }> {
+    const tokenHash = this.hashToken(dto.token.trim());
+    const now = new Date();
+    const newPasswordHash = await bcrypt.hash(dto.newPassword, 12);
+
+    await this.db.transaction(async (tx) => {
+      const [consumedToken] = await tx
+        .update(userTokens)
+        .set({ usedAt: now })
+        .where(
+          and(
+            eq(userTokens.tokenHash, tokenHash),
+            eq(userTokens.type, 'reset_password'),
+            isNull(userTokens.usedAt),
+            gt(userTokens.expiresAt, now),
+          ),
+        )
+        .returning({ id: userTokens.id, userId: userTokens.userId });
+
+      if (!consumedToken) {
+        throw new BadRequestException(
+          'El enlace de recuperación es inválido, ya fue utilizado o ha expirado.',
+        );
+      }
+
+      await tx
+        .update(users)
+        .set({ passwordHash: newPasswordHash, updatedAt: now })
+        .where(eq(users.id, consumedToken.userId));
+
+      // Cerrar todas las sesiones activas del usuario
+      await tx.delete(sessions).where(eq(sessions.userId, consumedToken.userId));
+    });
+
+    return {
+      message:
+        'Tu contraseña ha sido restablecida y se cerraron todas tus sesiones activas. Ya puedes iniciar sesión.',
+    };
+  }
+
+  /**
+   * Solicitar enlace de verificación de correo.
+   * Devuelve exactamente la misma respuesta exista o no el correo.
+   */
+  async requestEmailVerification(email: string): Promise<{ message: string }> {
+    const genericResponse = {
+      message:
+        'Si el correo se encuentra registrado y pendiente de verificación, te enviamos un enlace válido por 1 hora.',
+    };
+
+    const normalizedEmail = email.toLowerCase().trim();
+    const [user] = await this.db
+      .select({
+        id: users.id,
+        email: users.email,
+        fullName: users.fullName,
+        isActive: users.isActive,
+        emailVerifiedAt: users.emailVerifiedAt,
+      })
+      .from(users)
+      .where(eq(users.email, normalizedEmail))
+      .limit(1);
+
+    if (!user || !user.isActive || user.emailVerifiedAt) {
+      return genericResponse;
+    }
+
+    const rawToken = await this.createSingleUseToken(user.id, 'verify_email');
+    const verifyUrl = `${this.getFrontendBaseUrl()}/verificar-correo?token=${encodeURIComponent(rawToken)}`;
+
+    await this.emailService
+      ?.sendEmailVerificationEmail({
+        to: user.email,
+        fullName: user.fullName,
+        verifyUrl,
+      })
+      .catch(() => {});
+
+    return genericResponse;
+  }
+
+  /**
+   * Verifica el correo electrónico usando un token válido de un solo uso.
+   */
+  async verifyEmail(token: string): Promise<{ message: string }> {
+    const tokenHash = this.hashToken(token.trim());
+    const now = new Date();
+
+    await this.db.transaction(async (tx) => {
+      const [consumedToken] = await tx
+        .update(userTokens)
+        .set({ usedAt: now })
+        .where(
+          and(
+            eq(userTokens.tokenHash, tokenHash),
+            eq(userTokens.type, 'verify_email'),
+            isNull(userTokens.usedAt),
+            gt(userTokens.expiresAt, now),
+          ),
+        )
+        .returning({ id: userTokens.id, userId: userTokens.userId });
+
+      if (!consumedToken) {
+        throw new BadRequestException(
+          'El enlace de verificación es inválido, ya fue utilizado o ha expirado.',
+        );
+      }
+
+      await tx
+        .update(users)
+        .set({ emailVerifiedAt: now, updatedAt: now })
+        .where(eq(users.id, consumedToken.userId));
+    });
+
+    return {
+      message: 'Correo electrónico verificado exitosamente. Ya puedes iniciar sesión.',
+    };
   }
 }

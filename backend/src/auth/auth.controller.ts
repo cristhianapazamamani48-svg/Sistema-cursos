@@ -20,6 +20,10 @@ import {
   LoginDto,
   loginSchema,
   googleLoginSchema,
+  requestPasswordResetSchema,
+  resetPasswordSchema,
+  requestEmailVerificationSchema,
+  verifyEmailSchema,
 } from './dto/auth.dto';
 import { SessionGuard } from './guards/session.guard';
 import { AuthThrottlerGuard } from './guards/auth-throttler.guard';
@@ -162,6 +166,68 @@ export class AuthController {
     return {
       message: 'Sesión finalizada exitosamente',
     };
+  }
+
+  @Post('forgot-password')
+  @UseGuards(AuthThrottlerGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @HttpCode(HttpStatus.OK)
+  async requestPasswordReset(@Body() body: unknown) {
+    const parseResult = requestPasswordResetSchema.safeParse(body);
+    if (!parseResult.success) {
+      throw new BadRequestException({
+        message: 'Ingresa un correo electrónico válido',
+        errors: parseResult.error.format(),
+      });
+    }
+    return this.authService.requestPasswordReset(parseResult.data.email);
+  }
+
+  @Post('reset-password')
+  @UseGuards(AuthThrottlerGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @HttpCode(HttpStatus.OK)
+  async resetPassword(@Body() body: unknown) {
+    const parseResult = resetPasswordSchema.safeParse(body);
+    if (!parseResult.success) {
+      throw new BadRequestException({
+        message:
+          parseResult.error.issues[0]?.message ||
+          'Datos inválidos para restablecer la contraseña',
+        errors: parseResult.error.format(),
+      });
+    }
+    return this.authService.resetPassword(parseResult.data);
+  }
+
+  @Post('request-verification')
+  @UseGuards(AuthThrottlerGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @HttpCode(HttpStatus.OK)
+  async requestEmailVerification(@Body() body: unknown) {
+    const parseResult = requestEmailVerificationSchema.safeParse(body);
+    if (!parseResult.success) {
+      throw new BadRequestException({
+        message: 'Ingresa un correo electrónico válido',
+        errors: parseResult.error.format(),
+      });
+    }
+    return this.authService.requestEmailVerification(parseResult.data.email);
+  }
+
+  @Post('verify-email')
+  @UseGuards(AuthThrottlerGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @HttpCode(HttpStatus.OK)
+  async verifyEmail(@Body() body: unknown) {
+    const parseResult = verifyEmailSchema.safeParse(body);
+    if (!parseResult.success) {
+      throw new BadRequestException({
+        message: 'Token de verificación inválido',
+        errors: parseResult.error.format(),
+      });
+    }
+    return this.authService.verifyEmail(parseResult.data.token);
   }
 
   @Get('me')
