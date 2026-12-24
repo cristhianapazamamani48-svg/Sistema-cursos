@@ -62,3 +62,36 @@ Reglas de seguridad del script en producción:
    ```
 3. Verifica en consola el mensaje `[seed] Primer superadmin creado correctamente`.
 4. **Elimina inmediatamente** `SEED_ADMIN_EMAIL` y `SEED_ADMIN_PASSWORD` de las variables del servicio en producción y no agregues `seed.js` al arranque permanente del contenedor (`Dockerfile`).
+
+## Respaldos Automáticos y Restauración
+
+El script [backend/scripts/backup.js](backend/scripts/backup.js) genera respaldos comprimidos (`educasuite-backup-YYYYMMDD-HHMMSS.sql.gz`) con `pg_dump` y conserva automáticamente las **14 copias más recientes** (`BACKUP_RETENTION_COUNT=14`).
+
+### Destinos soportados
+- **Carpeta local (`BACKUP_DEST=local`):** guarda en `BACKUP_DIR` (por defecto `backend/backups/`). Útil para desarrollo o un volumen montado en servidor.
+- **Almacenamiento S3 compatible (`BACKUP_DEST=s3`):** compatible con AWS S3, Cloudflare R2, MinIO o Railway Buckets usando las variables `BACKUP_S3_ENDPOINT`, `BACKUP_S3_REGION`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`, `BACKUP_S3_PREFIX` y `BACKUP_S3_FORCE_PATH_STYLE`.
+
+### Programar respaldo diario en Railway (Cron)
+1. En tu proyecto de Railway, crea un nuevo servicio conectado al mismo repositorio (o duplica la configuración del backend) y asegúrate de tener `postgresql-client` instalado en la imagen (en Alpine: `apk add --no-cache postgresql16-client`) o usa una imagen con `pg_dump` disponible.
+2. Configura las variables compartidas del servicio:
+   - `DATABASE_URL=${{Postgres.DATABASE_URL}}`
+   - `BACKUP_DEST=s3` (recomendado en Railway, ya que el disco del contenedor sin volumen es efímero) y tus credenciales `BACKUP_S3_*`
+   - `BACKUP_RETENTION_COUNT=14`
+3. En **Settings → Cron Schedule** del servicio de respaldo, asigna la expresión diaria (por ejemplo `0 3 * * *` para las 03:00 UTC) y como **Start Command**:
+   ```bash
+   node backend/scripts/backup.js
+   ```
+   *(Si el servicio tiene Root Directory en `/backend`, usa `node scripts/backup.js`).*
+
+### Cómo restaurar un respaldo `.sql.gz`
+1. Descarga el archivo `educasuite-backup-YYYYMMDD-HHMMSS.sql.gz` desde tu bucket S3 o carpeta de respaldos.
+2. **(Recomendado)** Detén temporalmente la app o restaura sobre una base de datos limpia para verificar integridad antes de cambiar tráfico:
+   ```bash
+   # Linux / macOS
+   gunzip -c educasuite-backup-20261223-030000.sql.gz | psql "$DATABASE_URL"
+   ```
+   En Windows PowerShell (con `psql` y `gzip` o Node.js):
+   ```powershell
+   node -e "const fs=require('fs'),zlib=require('zlib'); fs.createReadStream('educasuite-backup-20261223-030000.sql.gz').pipe(zlib.createGunzip()).pipe(process.stdout)" | psql $env:DATABASE_URL
+   ```
+3. Tras restaurar, ejecuta `node backend/scripts/migrate.js` para confirmar que `_migrations` coincide con el esquema actual y verifica la salud en `GET /api`.
