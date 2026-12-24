@@ -39,3 +39,26 @@ Plataforma web para alojar y vender cursos en línea con consumo asíncrono, pro
    npm run dev
    ```
    Abre [http://localhost:5173](http://localhost:5173) en tu navegador.
+
+## Primer Superadmin en Producción (uso único)
+
+En producción (`NODE_ENV=production`), el script `backend/scripts/seed.js` **únicamente** crea el primer usuario con rol `superadmin` a partir de variables de entorno obligatorias:
+
+- `SEED_ADMIN_EMAIL`: correo del primer superadmin (obligatorio).
+- `SEED_ADMIN_PASSWORD`: contraseña inicial de mínimo 8 caracteres (obligatorio; sin clave fija por defecto).
+- `SEED_ADMIN_NAME`: nombre para mostrar (opcional; por defecto `Super Administrador`).
+
+Reglas de seguridad del script en producción:
+- No crea usuarios ni cursos de demostración.
+- No sobrescribe cuentas existentes (`ON CONFLICT (email) DO NOTHING`) y aborta sin cambios si ya existe algún usuario con rol `superadmin` o si el correo ya está registrado.
+
+### Cómo ejecutarlo una sola vez
+
+1. Define temporalmente las variables `SEED_ADMIN_EMAIL` y `SEED_ADMIN_PASSWORD` (y `DATABASE_URL` con la URL pública o privada según donde corras el comando).
+2. Ejecuta **una sola vez**:
+   ```bash
+   # Desde la carpeta backend en producción (o vía Railway CLI con la URL pública de Postgres)
+   NODE_ENV=production SEED_ADMIN_EMAIL=admin@tudominio.com SEED_ADMIN_PASSWORD="TuClaveSeguraDe12+Chars" node scripts/seed.js
+   ```
+3. Verifica en consola el mensaje `[seed] Primer superadmin creado correctamente`.
+4. **Elimina inmediatamente** `SEED_ADMIN_EMAIL` y `SEED_ADMIN_PASSWORD` de las variables del servicio en producción y no agregues `seed.js` al arranque permanente del contenedor (`Dockerfile`).
