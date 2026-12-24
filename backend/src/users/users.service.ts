@@ -6,12 +6,13 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
-import { eq, count, and } from 'drizzle-orm';
+import { eq, count, and, ne } from 'drizzle-orm';
 import { Pool } from 'pg';
 import { DRIZZLE_DB, DrizzleDb, PG_POOL } from '../database/database.provider';
-import { users } from '../database/schema/users.schema';
+import { users, sessions } from '../database/schema/users.schema';
 import { enrollments } from '../database/schema/enrollments.schema';
 import { certificates } from '../database/schema/certificates.schema';
+import { UpdateProfileDto, updateProfileSchema } from './dto/user.dto';
 
 const SALT_ROUNDS = 12;
 
@@ -71,10 +72,16 @@ export class UsersService {
   /* ------------------------------------------------------------------ */
   /*  PATCH /api/users/me/profile                                         */
   /* ------------------------------------------------------------------ */
-  async updateProfile(
-    userId: number,
-    dto: { fullName?: string; bio?: string; phone?: string; avatarUrl?: string },
-  ) {
+  async updateProfile(userId: number, dto: UpdateProfileDto) {
+    const parsed = updateProfileSchema.safeParse(dto);
+    if (!parsed.success) {
+      throw new BadRequestException({
+        message: 'Datos de perfil inválidos',
+        errors: parsed.error.format(),
+      });
+    }
+    const validDto = parsed.data;
+
     const [user] = await this.db
       .select({ id: users.id })
       .from(users)
@@ -85,10 +92,10 @@ export class UsersService {
     const updateData: Partial<typeof users.$inferInsert> & { updatedAt: Date } = {
       updatedAt: new Date(),
     };
-    if (dto.fullName !== undefined) updateData.fullName = dto.fullName.trim();
-    if (dto.bio !== undefined) updateData.bio = dto.bio;
-    if (dto.phone !== undefined) updateData.phone = dto.phone;
-    if (dto.avatarUrl !== undefined) updateData.avatarUrl = dto.avatarUrl;
+    if (validDto.fullName !== undefined) updateData.fullName = validDto.fullName;
+    if (validDto.bio !== undefined) updateData.bio = validDto.bio || null;
+    if (validDto.phone !== undefined) updateData.phone = validDto.phone || null;
+    if (validDto.avatarUrl !== undefined) updateData.avatarUrl = validDto.avatarUrl || null;
 
     await this.db.update(users).set(updateData).where(eq(users.id, userId));
 
@@ -101,6 +108,7 @@ export class UsersService {
   async updatePassword(
     userId: number,
     dto: { currentPassword: string; newPassword: string; confirmPassword: string },
+    currentSessionId?: number,
   ) {
     if (!dto.currentPassword || !dto.newPassword || !dto.confirmPassword) {
       throw new BadRequestException('Todos los campos son obligatorios');
@@ -128,7 +136,18 @@ export class UsersService {
       .set({ passwordHash: newHash, updatedAt: new Date() })
       .where(eq(users.id, userId));
 
-    return { message: 'Contraseña actualizada correctamente' };
+    // Revocar todas las demás sesiones activas del usuario (manteniendo la sesión actual si existe)
+    if (currentSessionId) {
+      await this.db
+        .delete(sessions)
+        .where(and(eq(sessions.userId, userId), ne(sessions.id, currentSessionId)));
+    } else {
+      await this.db.delete(sessions).where(eq(sessions.userId, userId));
+    }
+
+    return {
+      message: 'Contraseña actualizada correctamente y demás sesiones cerradas',
+    };
   }
 
   /* ------------------------------------------------------------------ */

@@ -11,6 +11,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Throttle } from '@nestjs/throttler';
 import { Request, Response } from 'express';
 import { AuthService } from './auth.service';
 import {
@@ -21,6 +22,7 @@ import {
   googleLoginSchema,
 } from './dto/auth.dto';
 import { SessionGuard } from './guards/session.guard';
+import { AuthThrottlerGuard } from './guards/auth-throttler.guard';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { User } from '../database/schema/users.schema';
 
@@ -32,6 +34,8 @@ export class AuthController {
   ) {}
 
   @Post('register')
+  @UseGuards(AuthThrottlerGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   async register(@Body() body: unknown) {
     const parseResult = registerSchema.safeParse(body);
     if (!parseResult.success) {
@@ -49,6 +53,8 @@ export class AuthController {
   }
 
   @Post('login')
+  @UseGuards(AuthThrottlerGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   async login(
     @Body() body: unknown,

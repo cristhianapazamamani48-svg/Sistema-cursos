@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { AuthService } from './auth.service';
 import { DRIZZLE_DB } from '../database/database.provider';
 import { CURRENT_LEGAL_VERSION } from './dto/auth.dto';
+import { AuthThrottlerGuard } from './guards/auth-throttler.guard';
 
 jest.mock('google-auth-library', () => ({
   OAuth2Client: jest.fn().mockImplementation(() => ({
@@ -134,5 +135,14 @@ describe('AuthService - aceptación legal', () => {
 
     expect(result.user.id).toBe(5);
     expect(result.csrfToken).toBeDefined();
+  });
+
+  it('AuthThrottlerGuard debe rastrear por IP y correo normalizado', async () => {
+    const guard = Object.create(AuthThrottlerGuard.prototype) as AuthThrottlerGuard;
+    const tracker = await (guard as any).getTracker({
+      ip: '190.10.20.30',
+      body: { email: '  Usuario@Demo.COM ' },
+    });
+    expect(tracker).toBe('190.10.20.30:usuario@demo.com');
   });
 });

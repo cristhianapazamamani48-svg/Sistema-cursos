@@ -7,16 +7,11 @@ import {
   UseGuards,
   HttpCode,
   HttpStatus,
+  BadRequestException,
 } from '@nestjs/common';
 import { UsersService } from './users.service';
 import { SessionGuard } from '../auth/guards/session.guard';
-
-export class UpdateProfileDto {
-  fullName?: string;
-  bio?: string;
-  phone?: string;
-  avatarUrl?: string;
-}
+import { updateProfileSchema } from './dto/user.dto';
 
 export class UpdatePasswordDto {
   currentPassword!: string;
@@ -41,13 +36,20 @@ export class UsersController {
 
   @Patch('me/profile')
   @HttpCode(HttpStatus.OK)
-  async updateProfile(@Request() req: any, @Body() dto: UpdateProfileDto) {
-    return this.usersService.updateProfile(req.user.id, dto);
+  async updateProfile(@Request() req: any, @Body() body: unknown) {
+    const parseResult = updateProfileSchema.safeParse(body);
+    if (!parseResult.success) {
+      throw new BadRequestException({
+        message: 'Datos de perfil inválidos',
+        errors: parseResult.error.format(),
+      });
+    }
+    return this.usersService.updateProfile(req.user.id, parseResult.data);
   }
 
   @Patch('me/password')
   @HttpCode(HttpStatus.OK)
   async updatePassword(@Request() req: any, @Body() dto: UpdatePasswordDto) {
-    return this.usersService.updatePassword(req.user.id, dto);
+    return this.usersService.updatePassword(req.user.id, dto, req.session?.id);
   }
 }
