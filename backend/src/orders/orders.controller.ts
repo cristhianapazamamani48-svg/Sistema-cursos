@@ -30,6 +30,8 @@ import {
   adminEnrollSchema,
   RejectOrderDto,
   rejectOrderSchema,
+  RefundOrderDto,
+  refundOrderSchema,
 } from './dto/order.dto';
 import { SessionGuard } from '../auth/guards/session.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -216,6 +218,25 @@ export class OrdersController {
       });
     }
     return this.ordersService.rejectOrder(id, admin.id, parseResult.data);
+  }
+
+  // 6b. Reembolsar orden pagada con motivo obligatorio (Solo Admin / Superadmin)
+  @Post(':id/refund')
+  @UseGuards(SessionGuard, RolesGuard)
+  @Roles('admin', 'superadmin')
+  async refundOrder(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: unknown,
+    @CurrentUser() admin: User,
+  ) {
+    const parseResult = refundOrderSchema.safeParse(body);
+    if (!parseResult.success) {
+      throw new BadRequestException({
+        message: 'Motivo de reembolso inválido (mínimo 5 caracteres)',
+        errors: parseResult.error.format(),
+      });
+    }
+    return this.ordersService.refundOrder(id, admin.id, parseResult.data);
   }
 
   // 7. Webhook desactivado: pendiente de firma HMAC y pasarela

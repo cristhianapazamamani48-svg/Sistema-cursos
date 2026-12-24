@@ -77,6 +77,10 @@ export class CertificatesService {
       };
     }
 
+    if (enr.enrollment_status === 'cancelled') {
+      throw new ForbiddenException('Tu acceso a este curso fue cancelado o reembolsado');
+    }
+
     // 3. Verificar que el curso esté completado al 100%
     if (enr.enrollment_status !== 'completed') {
       const progressCheck = await this.pool.query(

@@ -65,3 +65,12 @@ export const rejectOrderSchema = z.object({
   reason: z.string().min(5, 'El motivo debe tener al menos 5 caracteres'),
 });
 export type RejectOrderDto = z.infer<typeof rejectOrderSchema>;
+
+export const refundOrderSchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(5, 'El motivo del reembolso debe tener al menos 5 caracteres')
+    .max(1000, 'El motivo no puede superar los 1000 caracteres'),
+});
+export type RefundOrderDto = z.infer<typeof refundOrderSchema>;

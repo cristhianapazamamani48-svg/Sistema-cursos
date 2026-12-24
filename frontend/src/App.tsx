@@ -1644,6 +1644,7 @@ export default function App() {
                         const isPending = order.status === 'pending';
                         const isPaid = order.status === 'paid' || order.status === 'completed';
                         const isRejected = order.status === 'rejected' || order.status === 'failed';
+                        const isRefunded = order.status === 'refunded';
                         const catalogMatch = catalog.find((c) => c.id === Number(order.courseId));
 
                         return (
@@ -1694,6 +1695,18 @@ export default function App() {
                                   <AlertCircle className="w-3 h-3 text-rose-600" />
                                   Rechazado
                                 </span>
+                              ) : isRefunded ? (
+                                <div className="space-y-1">
+                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-purple-100 text-purple-900 border border-purple-300">
+                                    <RotateCcw className="w-3 h-3 text-purple-600" />
+                                    Reembolsado
+                                  </span>
+                                  {order.refundReason && (
+                                    <p className="text-[10px] text-[#555861] max-w-[200px]">
+                                      {order.refundReason}
+                                    </p>
+                                  )}
+                                </div>
                               ) : (
                                 <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#E4E6EA] text-[#555861]">
                                   {order.status}

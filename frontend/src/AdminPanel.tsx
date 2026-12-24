@@ -24,6 +24,7 @@ import {
   Download,
   Calendar,
   Receipt,
+  RotateCcw,
 } from 'lucide-react';
 import { api } from './api';
 import LoadingSkeleton from './LoadingSkeleton';
@@ -70,6 +71,8 @@ interface Order {
   confirmed_by?: number | null;
   confirmed_at?: string | null;
   created_at: string;
+  refund_reason?: string | null;
+  refunded_at?: string | null;
   student_name?: string | null;
   student_email?: string | null;
   course_title?: string | null;
@@ -173,12 +176,15 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
   }, [initialTab]);
 
   // Filtro de órdenes
-  const [orderFilter, setOrderFilter] = useState<'all' | 'pending' | 'paid' | 'failed'>('all');
+  const [orderFilter, setOrderFilter] = useState<'all' | 'pending' | 'paid' | 'failed' | 'refunded'>('all');
 
   // Modal detalle de orden
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [showRejectForm, setShowRejectForm] = useState(false);
+  const [refundReason, setRefundReason] = useState('');
+  const [showRefundForm, setShowRefundForm] = useState(false);
+  const [refundingOrder, setRefundingOrder] = useState(false);
 
   // Modal rechazar video
   const [rejectingVideoId, setRejectingVideoId] = useState<number | null>(null);
@@ -227,6 +233,7 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
     pending: orders.filter((o) => o.status === 'pending').length,
     paid: orders.filter((o) => o.status === 'paid').length,
     failed: orders.filter((o) => o.status === 'failed').length,
+    refunded: orders.filter((o) => o.status === 'refunded').length,
   }), [orders]);
 
   /* ---- Carga de datos --------------------------------------------- */
@@ -402,6 +409,33 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
       loadSummary();
     } catch (err: any) {
       setActionMsg({ type: 'error', text: err.message });
+    }
+  };
+
+  const handleRefundOrder = async () => {
+    if (!selectedOrder || refundReason.trim().length < 5 || refundingOrder) return;
+    setRefundingOrder(true);
+    try {
+      const res = await api(`/api/orders/${selectedOrder.id}/refund`, {
+        method: 'POST',
+        body: JSON.stringify({ reason: refundReason.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Error al procesar el reembolso');
+      setActionMsg({
+        type: 'success',
+        text: `Orden #${selectedOrder.id} reembolsada. Acceso retirado y estudiante notificado.`,
+      });
+      setSelectedOrder(null);
+      setRefundReason('');
+      setShowRefundForm(false);
+      fetchData();
+      loadSummary();
+      if (salesBook) loadSalesBook();
+    } catch (err: any) {
+      setActionMsg({ type: 'error', text: err.message });
+    } finally {
+      setRefundingOrder(false);
     }
   };
 
@@ -628,17 +662,33 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
   /* Helpers de UI                                                        */
   /* ------------------------------------------------------------------ */
   const statusLabel = (s: Order['status']) =>
-    s === 'pending' ? 'Pendiente' : s === 'paid' ? 'Pagado' : s === 'failed' ? 'Rechazado' : s.toUpperCase();
+    s === 'pending'
+      ? 'Pendiente'
+      : s === 'paid'
+        ? 'Pagado'
+        : s === 'failed'
+          ? 'Rechazado'
+          : s === 'refunded'
+            ? 'Reembolsado'
+            : s.toUpperCase();
 
   const statusClasses = (s: Order['status']) =>
     s === 'paid'
       ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
       : s === 'pending'
-      ? 'bg-amber-50 text-amber-700 border-amber-200'
-      : 'bg-rose-50 text-rose-700 border-rose-200';
+        ? 'bg-amber-50 text-amber-700 border-amber-200'
+        : s === 'refunded'
+          ? 'bg-purple-50 text-purple-700 border-purple-200'
+          : 'bg-rose-50 text-rose-700 border-rose-200';
 
   const dotClasses = (s: Order['status']) =>
-    s === 'paid' ? 'bg-emerald-500' : s === 'pending' ? 'bg-amber-500' : 'bg-rose-500';
+    s === 'paid'
+      ? 'bg-emerald-500'
+      : s === 'pending'
+        ? 'bg-amber-500'
+        : s === 'refunded'
+          ? 'bg-purple-500'
+          : 'bg-rose-500';
 
   /* ================================================================== */
   /* RENDER                                                               */
@@ -789,6 +839,7 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
                   { key: 'pending', label: 'Pendiente' },
                   { key: 'paid', label: 'Pagado' },
                   { key: 'failed', label: 'Rechazado' },
+                  { key: 'refunded', label: 'Reembolsado' },
                 ] as const
               ).map(({ key, label }) => (
                 <button
@@ -826,7 +877,7 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
               icon={<CreditCard className="w-6 h-6" />}
               title={
                 orderFilter !== 'all'
-                  ? `No hay órdenes en estado "${orderFilter === 'pending' ? 'Pendiente' : orderFilter === 'paid' ? 'Pagado' : 'Rechazado'}"`
+                  ? `No hay órdenes en estado "${orderFilter === 'pending' ? 'Pendiente' : orderFilter === 'paid' ? 'Pagado' : orderFilter === 'refunded' ? 'Reembolsado' : 'Rechazado'}"`
                   : 'No hay órdenes de pago registradas'
               }
               description="Cuando los estudiantes registren compras o suban comprobantes de transferencia aparecerán en esta cola."
@@ -865,9 +916,15 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
               </thead>
               <tbody className="divide-y divide-[#E4E6EA] font-medium text-[#2B2D33]">
                   {filteredOrders.map((ord) => (
-                    <tr
+                      <tr
                       key={ord.id}
-                      onClick={() => { setSelectedOrder(ord); setShowRejectForm(false); setRejectReason(''); }}
+                      onClick={() => {
+                        setSelectedOrder(ord);
+                        setShowRejectForm(false);
+                        setRejectReason('');
+                        setShowRefundForm(false);
+                        setRefundReason('');
+                      }}
                       className="hover:bg-[#E4E6EA]/40 transition cursor-pointer group"
                     >
                       <td className="py-4 px-3 font-bold text-[#2B2D33]">
@@ -967,7 +1024,7 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
                   USD
                 </p>
               </div>
-              <p className="text-[11px] text-[#9EA3AC] mt-0.5">Excluye órdenes rechazadas</p>
+              <p className="text-[11px] text-[#9EA3AC] mt-0.5">Solo ventas pagadas confirmadas</p>
             </div>
           </div>
 
@@ -1735,7 +1792,13 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
                 </span>
               </div>
               <button
-                onClick={() => { setSelectedOrder(null); setShowRejectForm(false); setRejectReason(''); }}
+                onClick={() => {
+                  setSelectedOrder(null);
+                  setShowRejectForm(false);
+                  setRejectReason('');
+                  setShowRefundForm(false);
+                  setRefundReason('');
+                }}
                 className="p-2 rounded-xl hover:bg-[#E4E6EA] transition cursor-pointer text-[#636870]"
               >
                 <X className="w-5 h-5" />
@@ -1884,8 +1947,81 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
               </div>
             )}
 
-            {/* Si no es pendiente */}
-            {selectedOrder.status !== 'pending' && (
+            {/* Reembolso ya registrado */}
+            {selectedOrder.status === 'refunded' && (
+              <div className="p-4 bg-purple-50 border border-purple-200 rounded-2xl text-xs space-y-1">
+                <p className="text-[10px] font-black uppercase tracking-wider text-purple-800">
+                  Reembolso procesado {selectedOrder.refunded_at ? `· ${new Date(selectedOrder.refunded_at).toLocaleDateString('es-BO')}` : ''}
+                </p>
+                <p className="text-purple-950">
+                  <strong>Motivo:</strong> {selectedOrder.refund_reason || 'Registrado en bitácora administrativa.'}
+                </p>
+              </div>
+            )}
+
+            {/* Acción de reembolso (solo órdenes pagadas) */}
+            {selectedOrder.status === 'paid' && !showRefundForm && (
+              <div className="flex items-center gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setReceiptModalOrderId(selectedOrder.id)}
+                  className="flex-1 py-2.5 bg-[#F4F5F7] hover:bg-[#E4E6EA] text-[#2B2D33] border border-[#D1D5DB] rounded-2xl font-bold text-xs transition inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Receipt className="w-4 h-4 text-[#F2412C]" /> Ver Recibo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setShowRefundForm(true); setRefundReason(''); }}
+                  className="flex-1 py-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-2xl font-bold text-xs transition inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4" /> Reembolsar Orden
+                </button>
+              </div>
+            )}
+
+            {/* Formulario de reembolso con motivo obligatorio */}
+            {selectedOrder.status === 'paid' && showRefundForm && (
+              <div className="space-y-3 pt-2 p-4 rounded-2xl bg-purple-50/70 border border-purple-200">
+                <div>
+                  <label className="text-xs font-bold text-[#2B2D33] block mb-1">
+                    Motivo obligatorio del reembolso <span className="text-[#F2412C]">*</span>
+                  </label>
+                  <p className="text-[11px] text-[#636870] mb-2">
+                    Al confirmar, la orden pasará a <strong>Reembolsado</strong>, se retirará el acceso al curso, se notificará al estudiante y quedará en la bitácora.
+                  </p>
+                  <textarea
+                    rows={3}
+                    value={refundReason}
+                    onChange={(e) => setRefundReason(e.target.value)}
+                    placeholder="Ej. Solicitud de devolución dentro del plazo, pago duplicado..."
+                    className="w-full p-3 rounded-2xl bg-white border border-purple-300 text-xs font-medium focus:outline-none focus:border-purple-600 resize-none"
+                  />
+                  {refundReason.trim().length > 0 && refundReason.trim().length < 5 && (
+                    <p className="text-[11px] text-[#F2412C] mt-1">Mínimo 5 caracteres</p>
+                  )}
+                </div>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => { setShowRefundForm(false); setRefundReason(''); }}
+                    className="flex-1 py-2 rounded-2xl text-xs font-bold text-[#636870] hover:bg-white transition cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRefundOrder}
+                    disabled={refundReason.trim().length < 5 || refundingOrder}
+                    className="flex-1 py-2 rounded-2xl text-xs font-bold bg-purple-600 hover:bg-purple-700 text-white disabled:opacity-50 cursor-pointer transition"
+                  >
+                    {refundingOrder ? 'Procesando...' : 'Confirmar Reembolso'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Si no es pendiente ni pagada */}
+            {selectedOrder.status !== 'pending' && selectedOrder.status !== 'paid' && (
               <p className="text-center text-xs text-[#9EA3AC] italic pt-2">
                 Esta orden ya fue procesada y no puede modificarse.
               </p>

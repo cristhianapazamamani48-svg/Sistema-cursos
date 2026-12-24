@@ -19,6 +19,7 @@ import {
   WebhookPaymentDto,
   AdminEnrollDto,
   RejectOrderDto,
+  RefundOrderDto,
 } from './dto/order.dto';
 import { NotificationsService } from '../notifications/notifications.service';
 
@@ -326,6 +327,146 @@ export class OrdersService {
       });
 
       return { message: 'Orden rechazada correctamente', orderId };
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  /**
+   * 3b. Reembolsar una orden pagada con motivo obligatorio (marca como 'refunded', retira acceso, registra en bitácora y notifica)
+   */
+  async refundOrder(orderId: number, adminId: number, dto: RefundOrderDto) {
+    const cleanReason = dto.reason?.trim();
+    if (!cleanReason || cleanReason.length < 5) {
+      throw new BadRequestException('El motivo del reembolso es obligatorio (mínimo 5 caracteres)');
+    }
+
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+
+      const orderRes = await client.query(
+        `SELECT o.id, o.user_id, o.course_id, o.amount, o.currency, o.status, o.sale_number,
+                c.title as course_title
+           FROM orders o
+           LEFT JOIN courses c ON c.id = o.course_id
+          WHERE o.id = $1
+          FOR UPDATE OF o;`,
+        [orderId],
+      );
+
+      if (orderRes.rowCount === 0) {
+        throw new NotFoundException(`Orden #${orderId} no encontrada`);
+      }
+
+      const order = orderRes.rows[0];
+
+      if (order.status === 'refunded') {
+        throw new BadRequestException('Esta orden ya fue reembolsada anteriormente');
+      }
+
+      if (order.status !== 'paid') {
+        throw new BadRequestException(
+          `Solo se pueden reembolsar órdenes pagadas. Esta orden está en estado '${order.status}'`,
+        );
+      }
+
+      const existingRefundRes = await client.query(
+        `SELECT id FROM refunds WHERE order_id = $1 LIMIT 1;`,
+        [orderId],
+      );
+      if (existingRefundRes.rowCount && existingRefundRes.rowCount > 0) {
+        throw new ConflictException(`Ya existe un reembolso registrado para la orden #${orderId}`);
+      }
+
+      const now = new Date();
+
+      const refundInsertRes = await client.query(
+        `INSERT INTO refunds (order_id, user_id, course_id, amount, currency, reason, refunded_by, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING id, order_id as "orderId", user_id as "userId", course_id as "courseId",
+                   amount, currency, reason, refunded_by as "refundedBy", created_at as "createdAt";`,
+        [
+          orderId,
+          order.user_id,
+          order.course_id,
+          order.amount,
+          order.currency || 'BOB',
+          cleanReason,
+          adminId,
+          now,
+        ],
+      );
+      const refund = refundInsertRes.rows[0];
+
+      await client.query(
+        `UPDATE orders
+            SET status     = 'refunded',
+                updated_at = $1
+          WHERE id = $2;`,
+        [now, orderId],
+      );
+
+      const enrollCancelRes = await client.query(
+        `UPDATE enrollments
+            SET status     = 'cancelled',
+                updated_at = $1
+          WHERE user_id = $2
+            AND course_id = $3
+            AND status <> 'cancelled'
+          RETURNING id;`,
+        [now, order.user_id, order.course_id],
+      );
+      const cancelledEnrollmentId = enrollCancelRes.rows?.[0]?.id
+        ? Number(enrollCancelRes.rows[0].id)
+        : null;
+
+      await client.query(
+        `INSERT INTO audit_logs (actor_id, action, entity_type, entity_id, metadata, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6);`,
+        [
+          adminId,
+          'order.refunded',
+          'orders',
+          orderId,
+          JSON.stringify({
+            refundId: refund.id,
+            saleNumber: order.sale_number ? Number(order.sale_number) : null,
+            amount: order.amount,
+            currency: order.currency || 'BOB',
+            reason: cleanReason,
+            cancelledEnrollmentId,
+          }),
+          now,
+        ],
+      );
+
+      await client.query('COMMIT');
+
+      const courseTitle = order.course_title || `Curso #${order.course_id}`;
+      await this.notificationsService?.createNotification({
+        userId: Number(order.user_id),
+        type: 'order_refunded',
+        title: 'Reembolso procesado',
+        message: `Se procesó el reembolso de tu orden #${orderId} ("${courseTitle}") y se retiró el acceso al curso. Motivo: ${cleanReason}`,
+        link: 'my-orders',
+        metadata: {
+          orderId,
+          refundId: Number(refund.id),
+          courseId: Number(order.course_id),
+          reason: cleanReason,
+        },
+      });
+
+      return {
+        message: 'Reembolso registrado, acceso retirado y estudiante notificado correctamente',
+        orderId,
+        refund,
+        cancelledEnrollmentId,
+      };
     } catch (err) {
       await client.query('ROLLBACK');
       throw err;
@@ -836,9 +977,12 @@ export class OrdersService {
         o.sale_number as "saleNumber",
         o.confirmed_at as "confirmedAt",
         o.created_at as "createdAt",
+        r.reason as "refundReason",
+        r.created_at as "refundedAt",
         c.title as "courseTitle",
         c.slug as "courseSlug"
       FROM orders o
+      LEFT JOIN refunds r ON r.order_id = o.id
       LEFT JOIN courses c ON c.id = o.course_id
       WHERE o.user_id = $1
       ORDER BY o.created_at DESC;`,
@@ -945,8 +1089,6 @@ export class OrdersService {
     for (const item of items) {
       if (item.status === 'paid') {
         paidCount += 1;
-      }
-      if (item.status !== 'failed') {
         totalsByCurrency[item.currency] = (totalsByCurrency[item.currency] || 0) + item.amount;
         totalAmountAll += item.amount;
       }
@@ -1052,11 +1194,14 @@ export class OrdersService {
         o.confirmed_by,
         o.confirmed_at,
         o.created_at,
+        r.reason      AS refund_reason,
+        r.created_at  AS refunded_at,
         u.full_name   AS student_name,
         u.email       AS student_email,
         c.title       AS course_title,
         c.slug        AS course_slug
       FROM orders o
+      LEFT JOIN refunds r ON r.order_id = o.id
       LEFT JOIN users  u ON u.id = o.user_id
       LEFT JOIN courses c ON c.id = o.course_id
       ORDER BY

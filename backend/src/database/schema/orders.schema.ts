@@ -65,9 +65,32 @@ export const transactions = pgTable('transactions', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const refunds = pgTable('refunds', {
+  id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+  orderId: bigint('order_id', { mode: 'number' })
+    .notNull()
+    .unique()
+    .references(() => orders.id, { onDelete: 'cascade' }),
+  userId: bigint('user_id', { mode: 'number' })
+    .notNull()
+    .references(() => users.id),
+  courseId: bigint('course_id', { mode: 'number' })
+    .notNull()
+    .references(() => courses.id),
+  amount: numeric('amount', { precision: 10, scale: 2 }).notNull(),
+  currency: text('currency', { enum: ['BOB', 'USD'] }).notNull().default('BOB'),
+  reason: text('reason').notNull(),
+  refundedBy: bigint('refunded_by', { mode: 'number' })
+    .notNull()
+    .references(() => users.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export type Order = typeof orders.$inferSelect;
 export type NewOrder = typeof orders.$inferInsert;
 export type Transaction = typeof transactions.$inferSelect;
 export type NewTransaction = typeof transactions.$inferInsert;
 export type PaymentSetting = typeof paymentSettings.$inferSelect;
 export type NewPaymentSetting = typeof paymentSettings.$inferInsert;
+export type Refund = typeof refunds.$inferSelect;
+export type NewRefund = typeof refunds.$inferInsert;

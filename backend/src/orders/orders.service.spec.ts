@@ -1,7 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { OrdersService } from './orders.service';
 import { PG_POOL, DRIZZLE_DB } from '../database/database.provider';
-import { ConflictException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { NotificationsService } from '../notifications/notifications.service';
 
 describe('OrdersService', () => {
@@ -313,6 +313,96 @@ describe('OrdersService', () => {
       const csv = await service.getSalesBookCsv({ status: 'paid' });
       expect(csv).toContain('"Fecha","N° de Venta","Estudiante","NIT","Razón Social","Curso","Monto","Estado"');
       expect(csv).toContain('"2026-12-20","VTA-000012","Ana López","7788990","Ana López S.R.L.","Marketing Digital B2B","350.00 BOB","Pagado"');
+    });
+  });
+
+  describe('refundOrder', () => {
+    it('debe impedir reembolsar una orden que no está pagada o ya fue reembolsada', async () => {
+      mockClient.query
+        .mockResolvedValueOnce({}) // BEGIN
+        .mockResolvedValueOnce({
+          rowCount: 1,
+          rows: [{ id: 15, user_id: 2, course_id: 5, amount: '250.00', currency: 'BOB', status: 'refunded' }],
+        })
+        .mockResolvedValueOnce({}); // ROLLBACK
+
+      await expect(
+        service.refundOrder(15, 99, { reason: 'Solicitud de devolución' }),
+      ).rejects.toThrow(BadRequestException);
+
+      mockClient.query
+        .mockResolvedValueOnce({}) // BEGIN
+        .mockResolvedValueOnce({
+          rowCount: 1,
+          rows: [{ id: 16, user_id: 2, course_id: 5, amount: '250.00', currency: 'BOB', status: 'pending' }],
+        })
+        .mockResolvedValueOnce({}); // ROLLBACK
+
+      await expect(
+        service.refundOrder(16, 99, { reason: 'Solicitud de devolución' }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('debe reembolsar orden pagada, retirar acceso, registrar en bitácora y notificar al estudiante', async () => {
+      mockClient.query
+        .mockResolvedValueOnce({}) // BEGIN
+        .mockResolvedValueOnce({
+          rowCount: 1,
+          rows: [
+            {
+              id: 20,
+              user_id: 7,
+              course_id: 11,
+              amount: '350.00',
+              currency: 'BOB',
+              status: 'paid',
+              sale_number: 5,
+              course_title: 'Auditoría Interna Básica',
+            },
+          ],
+        })
+        .mockResolvedValueOnce({ rowCount: 0, rows: [] }) // SELECT refunds WHERE order_id = $1
+        .mockResolvedValueOnce({
+          rowCount: 1,
+          rows: [
+            {
+              id: 3,
+              orderId: 20,
+              userId: 7,
+              courseId: 11,
+              amount: '350.00',
+              currency: 'BOB',
+              reason: 'Pago duplicado reportado por el estudiante',
+              refundedBy: 99,
+            },
+          ],
+        }) // INSERT INTO refunds
+        .mockResolvedValueOnce({}) // UPDATE orders SET status = 'refunded'
+        .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 44 }] }) // UPDATE enrollments SET status = 'cancelled'
+        .mockResolvedValueOnce({}) // INSERT INTO audit_logs
+        .mockResolvedValueOnce({}); // COMMIT
+
+      const res = await service.refundOrder(20, 99, {
+        reason: 'Pago duplicado reportado por el estudiante',
+      });
+
+      expect(res.orderId).toBe(20);
+      expect(res.cancelledEnrollmentId).toBe(44);
+      expect(res.refund.reason).toBe('Pago duplicado reportado por el estudiante');
+
+      const auditCall = mockClient.query.mock.calls.find((call: any[]) =>
+        call[0]?.includes('INSERT INTO audit_logs'),
+      );
+      expect(auditCall).toBeDefined();
+      expect(auditCall[1]).toContain('order.refunded');
+
+      expect(mockNotifications.createNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 7,
+          type: 'order_refunded',
+          link: 'my-orders',
+        }),
+      );
     });
   });
 });
