@@ -36,6 +36,7 @@ export interface LessonItem {
   description: string | null;
   orderIndex: number;
   status: 'draft' | 'published';
+  isFreePreview?: boolean;
   videoId: number | null;
   studyMaterialUrl?: string | null;
   studyMaterialContent?: string | null;
@@ -118,6 +119,7 @@ export default function CurriculumBuilder({
   const [lessonTitle, setLessonTitle] = useState('');
   const [lessonDescription, setLessonDescription] = useState('');
   const [lessonStatus, setLessonStatus] = useState<'draft' | 'published'>('draft');
+  const [lessonIsFreePreview, setLessonIsFreePreview] = useState(false);
   const [lessonVideoId, setLessonVideoId] = useState<number | null>(null);
 
   // Campos para Video de YouTube (V1.4)
@@ -201,6 +203,7 @@ export default function CurriculumBuilder({
     setLessonTitle('');
     setLessonDescription('');
     setLessonStatus('draft');
+    setLessonIsFreePreview(false);
     setLessonVideoId(null);
     setLessonVideoUrl('');
     setLessonVideoTitle('');
@@ -213,6 +216,7 @@ export default function CurriculumBuilder({
     setLessonTitle(les.title);
     setLessonDescription(les.description || '');
     setLessonStatus(les.status);
+    setLessonIsFreePreview(Boolean(les.isFreePreview));
     setLessonVideoId(les.videoId);
     if (les.video) {
       setLessonVideoUrl(`https://www.youtube.com/watch?v=${les.video.providerRef}`);
@@ -410,6 +414,7 @@ export default function CurriculumBuilder({
             description: lessonDescription.trim() || undefined,
             orderIndex: nextOrder,
             status: lessonStatus,
+            isFreePreview: lessonIsFreePreview,
             videoId: finalVideoId ? finalVideoId : null,
           }),
         });
@@ -428,6 +433,7 @@ export default function CurriculumBuilder({
             title: lessonTitle.trim(),
             description: lessonDescription.trim() || undefined,
             status: lessonStatus,
+            isFreePreview: lessonIsFreePreview,
             videoId: finalVideoId ? finalVideoId : null,
           }),
         });
@@ -805,6 +811,12 @@ export default function CurriculumBuilder({
                                     >
                                       {les.status === 'published' ? 'Publicada' : 'Borrador'}
                                     </span>
+
+                                    {les.isFreePreview && (
+                                      <span className="text-[9px] font-black uppercase px-1.5 py-0.2 rounded bg-sky-100 text-sky-800 border border-sky-300">
+                                        Vista previa
+                                      </span>
+                                    )}
 
                                     {les.video ? (
                                       <span
@@ -1262,6 +1274,24 @@ export default function CurriculumBuilder({
                     </button>
                   </div>
                 </div>
+
+                {/* Vista previa gratuita */}
+                <label className="flex items-start gap-3 p-3 rounded-2xl bg-[#F8F9FA] border border-[#D1D5DB] cursor-pointer hover:border-[#F2412C] transition">
+                  <input
+                    type="checkbox"
+                    checked={lessonIsFreePreview}
+                    onChange={(e) => setLessonIsFreePreview(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 accent-[#F2412C] rounded cursor-pointer shrink-0"
+                  />
+                  <div>
+                    <span className="text-xs font-bold text-[#2B2D33] block">
+                      Vista previa gratuita
+                    </span>
+                    <span className="text-[11px] text-[#555861] block mt-0.5">
+                      Permite que visitantes y estudiantes vean esta lección publicada sin comprar el curso (no registra progreso).
+                    </span>
+                  </div>
+                </label>
 
                 <div className="pt-3 flex items-center justify-end gap-2 border-t border-[#363940]">
                   <button

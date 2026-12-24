@@ -1,4 +1,4 @@
-import { pgTable, bigint, text, integer, timestamp } from 'drizzle-orm/pg-core';
+import { pgTable, bigint, text, integer, boolean, timestamp } from 'drizzle-orm/pg-core';
 import { modules } from './courses.schema';
 import { videos } from './videos.schema';
 
@@ -18,6 +18,7 @@ export const lessons = pgTable('lessons', {
   description: text('description'),
   orderIndex: integer('order_index').notNull(),
   status: text('status', { enum: lessonStatusValues }).notNull().default('draft'),
+  isFreePreview: boolean('is_free_preview').notNull().default(false),
   studyMaterialUrl: text('study_material_url'),
   studyMaterialContent: text('study_material_content'),
   deletedAt: timestamp('deleted_at', { withTimezone: true }),

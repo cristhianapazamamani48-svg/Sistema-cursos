@@ -244,6 +244,7 @@ export class LessonsService {
         description: dto.description,
         orderIndex: dto.orderIndex,
         status: dto.status,
+        isFreePreview: dto.isFreePreview ?? false,
       })
       .returning();
 

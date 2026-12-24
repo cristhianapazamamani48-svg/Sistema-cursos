@@ -32,6 +32,7 @@ export const createLessonSchema = z.object({
   description: z.string().optional(),
   orderIndex: z.coerce.number().int().min(0),
   status: z.enum(lessonStatusValues).default('draft'),
+  isFreePreview: z.boolean().default(false),
 });
 export type CreateLessonDto = z.infer<typeof createLessonSchema>;
 

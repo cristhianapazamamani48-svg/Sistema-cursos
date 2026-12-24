@@ -79,6 +79,14 @@ export class CoursesController {
     return this.coursesService.findBySlug(slug);
   }
 
+  @Get(':slug/lessons/:lessonId/preview')
+  async getPublicLessonPreview(
+    @Param('slug') slug: string,
+    @Param('lessonId', ParseIntPipe) lessonId: number,
+  ) {
+    return this.coursesService.getPublicLessonPreview(slug, lessonId);
+  }
+
   @Get(':slug/classroom')
   @UseGuards(SessionGuard)
   async getClassroom(@Param('slug') slug: string, @CurrentUser() user: User) {

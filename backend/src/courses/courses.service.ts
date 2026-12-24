@@ -268,14 +268,84 @@ export class CoursesService {
         title: lessons.title,
         orderIndex: lessons.orderIndex,
         status: lessons.status,
+        isFreePreview: lessons.isFreePreview,
         videoDurationSeconds: videos.durationSeconds,
+        videoStatus: videos.status,
+        videoProviderRef: videos.providerRef,
       })
       .from(lessons)
       .leftJoin(videos, eq(lessons.videoId, videos.id))
       .where(and(...conditions))
       .orderBy(lessons.orderIndex);
 
-    return rows;
+    return rows.map((r) => ({
+      id: r.id,
+      title: r.title,
+      orderIndex: r.orderIndex,
+      status: r.status,
+      isFreePreview: Boolean(r.isFreePreview),
+      previewAvailable: Boolean(
+        r.isFreePreview &&
+          r.status === 'published' &&
+          r.videoStatus === 'approved' &&
+          r.videoProviderRef,
+      ),
+      videoDurationSeconds: r.videoDurationSeconds,
+    }));
+  }
+
+  /**
+   * Vista previa gratuita pública de una única lección:
+   * solo devuelve datos si el curso está publicado, la lección está publicada
+   * y marcada como vista previa gratuita, y su video está aprobado.
+   */
+  async getPublicLessonPreview(slug: string, lessonId: number) {
+    const res = await this.pool.query(
+      `SELECT l.id,
+              l.title,
+              l.description,
+              l.is_free_preview as "isFreePreview",
+              c.title as "courseTitle",
+              c.slug as "courseSlug",
+              v.provider,
+              v.provider_ref as "providerRef",
+              v.duration_seconds as "durationSeconds"
+       FROM lessons l
+       JOIN modules m ON m.id = l.module_id AND m.deleted_at IS NULL
+       JOIN courses c ON c.id = m.course_id AND c.deleted_at IS NULL
+       JOIN videos v ON v.id = l.video_id AND v.deleted_at IS NULL
+       WHERE c.slug = $1
+         AND c.status = 'published'
+         AND l.id = $2
+         AND l.deleted_at IS NULL
+         AND l.status = 'published'
+         AND l.is_free_preview = true
+         AND v.status = 'approved'
+         AND v.provider_ref IS NOT NULL
+       LIMIT 1;`,
+      [slug, lessonId],
+    );
+
+    if (res.rowCount === 0) {
+      throw new NotFoundException('Vista previa gratuita no disponible para esta lección');
+    }
+
+    const row = res.rows[0];
+    return {
+      courseTitle: row.courseTitle,
+      courseSlug: row.courseSlug,
+      lesson: {
+        id: Number(row.id),
+        title: row.title,
+        description: row.description || null,
+        isFreePreview: true,
+        video: {
+          provider: row.provider,
+          providerRef: row.providerRef,
+          durationSeconds: row.durationSeconds ? Number(row.durationSeconds) : null,
+        },
+      },
+    };
   }
 
   /**
@@ -452,7 +522,7 @@ export class CoursesService {
       courseModules.map(async (mod) => {
         const rows = await this.pool.query(
           `SELECT l.id, l.module_id as "moduleId", l.title, l.description, l.order_index as "orderIndex",
-                  l.status, l.video_id as "videoId", l.study_material_url as "studyMaterialUrl",
+                  l.status, l.is_free_preview as "isFreePreview", l.video_id as "videoId", l.study_material_url as "studyMaterialUrl",
                   l.study_material_content as "studyMaterialContent", l.created_at as "createdAt",
                   v.provider, v.provider_ref as "providerRef", v.duration_seconds as "durationSeconds",
                   v.status as "videoStatus", v.title as "videoTitle", v.rejection_reason as "rejectionReason"
@@ -476,6 +546,7 @@ export class CoursesService {
             description: r.description,
             orderIndex: Number(r.orderIndex),
             status: r.status,
+            isFreePreview: Boolean(r.isFreePreview),
             videoId: r.videoId ? Number(r.videoId) : null,
             studyMaterialUrl: r.studyMaterialUrl || null,
             studyMaterialContent: r.studyMaterialContent || null,

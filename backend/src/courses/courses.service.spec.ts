@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { NotFoundException } from '@nestjs/common';
 import { CoursesService } from './courses.service';
 import { PG_POOL, DRIZZLE_DB } from '../database/database.provider';
 import { User } from '../database/schema/users.schema';
@@ -162,6 +163,49 @@ describe('CoursesService', () => {
       expect(res.checklist.thumbnail.passed).toBe(true);
       expect(res.checklist.modules.passed).toBe(true);
       expect(res.checklist.lessons.passed).toBe(true);
+    });
+  });
+
+  describe('getPublicLessonPreview', () => {
+    it('debe lanzar NotFoundException si el curso no está publicado, la lección no es vista previa o el video no está aprobado', async () => {
+      mockPool.query.mockResolvedValueOnce({ rowCount: 0, rows: [] });
+
+      await expect(service.getPublicLessonPreview('curso-privado', 101)).rejects.toThrow(
+        NotFoundException,
+      );
+
+      const queryText = mockPool.query.mock.calls[0][0] as string;
+      expect(queryText).toContain("c.status = 'published'");
+      expect(queryText).toContain("l.status = 'published'");
+      expect(queryText).toContain('l.is_free_preview = true');
+      expect(queryText).toContain("v.status = 'approved'");
+    });
+
+    it('debe devolver únicamente la lección de vista previa con su video aprobado, sin el resto del curso', async () => {
+      mockPool.query.mockResolvedValueOnce({
+        rowCount: 1,
+        rows: [
+          {
+            id: 101,
+            title: 'Clase Introductoria',
+            description: 'Descripción pública',
+            isFreePreview: true,
+            courseTitle: 'Finanzas Aplicadas',
+            courseSlug: 'finanzas-aplicadas',
+            provider: 'youtube',
+            providerRef: 'dQw4w9WgXcQ',
+            durationSeconds: 320,
+          },
+        ],
+      });
+
+      const res = await service.getPublicLessonPreview('finanzas-aplicadas', 101);
+
+      expect(res.courseTitle).toBe('Finanzas Aplicadas');
+      expect(res.lesson.id).toBe(101);
+      expect(res.lesson.isFreePreview).toBe(true);
+      expect(res.lesson.video.providerRef).toBe('dQw4w9WgXcQ');
+      expect((res as any).modules).toBeUndefined();
     });
   });
 });
