@@ -5,6 +5,7 @@ import {
   UnauthorizedException,
   NotFoundException,
   ServiceUnavailableException,
+  BadRequestException,
   HttpException,
   HttpStatus,
 } from '@nestjs/common';
@@ -20,7 +21,7 @@ import {
   User,
   Session,
 } from '../database/schema/users.schema';
-import { RegisterDto, LoginDto } from './dto/auth.dto';
+import { RegisterDto, LoginDto, CURRENT_LEGAL_VERSION } from './dto/auth.dto';
 
 // Hash bcrypt ficticio de 12 rondas para mitigar ataques de temporización/enumeración
 const DUMMY_HASH = '$2b$12$e80yVv5a7F6gM71s0Z/nEu11p6Z4y7cZJ1o5N5kGv1W3q8s5z2m2u';
@@ -119,6 +120,8 @@ export class AuthService {
         fullName: dto.fullName,
         role: 'estudiante',
         isActive: true,
+        legalAcceptedAt: new Date(),
+        legalVersion: dto.legalVersion || CURRENT_LEGAL_VERSION,
       })
       .returning();
 
@@ -206,6 +209,7 @@ export class AuthService {
   async loginWithGoogle(
     idToken: string,
     meta: { ip?: string; userAgent?: string },
+    legalOptions?: { acceptedLegal?: boolean; legalVersion?: string },
   ): Promise<{ rawToken: string; user: Omit<User, 'passwordHash'>; csrfToken: string }> {
     const googleClientId = this.configService.get<string>('GOOGLE_CLIENT_ID');
     if (!googleClientId) {
@@ -250,13 +254,27 @@ export class AuthService {
         throw new UnauthorizedException('La cuenta de usuario está desactivada.');
       }
 
-      // Completar avatar o verificación de email si estaban vacíos, sin alterar nunca el rol existente
+      const needsFirstLegalAcceptance = !user.legalAcceptedAt;
+      if (needsFirstLegalAcceptance && legalOptions?.acceptedLegal !== true) {
+        throw new BadRequestException({
+          code: 'LEGAL_ACCEPTANCE_REQUIRED',
+          message:
+            'Debes aceptar los términos y la política de privacidad para continuar con Google por primera vez.',
+          legalVersion: CURRENT_LEGAL_VERSION,
+        });
+      }
+
+      // Completar avatar, verificación de email o aceptación legal si estaban vacíos, sin alterar nunca el rol existente
       const updates: Partial<typeof users.$inferInsert> = {};
       if (!user.avatarUrl && googlePicture) {
         updates.avatarUrl = googlePicture;
       }
       if (!user.emailVerifiedAt) {
         updates.emailVerifiedAt = new Date();
+      }
+      if (needsFirstLegalAcceptance && legalOptions?.acceptedLegal === true) {
+        updates.legalAcceptedAt = new Date();
+        updates.legalVersion = legalOptions.legalVersion || CURRENT_LEGAL_VERSION;
       }
       if (Object.keys(updates).length > 0) {
         const [updated] = await this.db
@@ -267,6 +285,15 @@ export class AuthService {
         if (updated) user = updated;
       }
     } else {
+      if (legalOptions?.acceptedLegal !== true) {
+        throw new BadRequestException({
+          code: 'LEGAL_ACCEPTANCE_REQUIRED',
+          message:
+            'Debes aceptar los términos y la política de privacidad para crear tu cuenta con Google.',
+          legalVersion: CURRENT_LEGAL_VERSION,
+        });
+      }
+
       // Crear cuenta nueva siempre con rol 'estudiante'
       const randomPassword = crypto.randomBytes(32).toString('hex');
       const passwordHash = await bcrypt.hash(randomPassword, 12);
@@ -281,6 +308,8 @@ export class AuthService {
           role: 'estudiante',
           isActive: true,
           emailVerifiedAt: new Date(),
+          legalAcceptedAt: new Date(),
+          legalVersion: legalOptions.legalVersion || CURRENT_LEGAL_VERSION,
         })
         .returning();
 

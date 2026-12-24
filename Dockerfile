@@ -11,6 +11,7 @@ RUN npm ci
 ARG VITE_GOOGLE_CLIENT_ID
 ENV VITE_GOOGLE_CLIENT_ID=$VITE_GOOGLE_CLIENT_ID
 
+COPY borradores_legales.md /app/borradores_legales.md
 COPY frontend/ ./
 RUN npm run build
 

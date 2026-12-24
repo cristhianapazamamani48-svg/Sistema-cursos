@@ -259,11 +259,13 @@ export function PublicFooter({
   onOpenLogin,
   onOpenRegister,
   onOpenVerify,
+  onNavigateLegal,
 }: {
   onNavigate: (tab: 'landing' | 'catalog') => void;
   onOpenLogin: () => void;
   onOpenRegister: () => void;
   onOpenVerify: (code?: string) => void;
+  onNavigateLegal?: (doc: 'terminos' | 'privacidad' | 'reembolsos') => void;
 }) {
   return (
     <footer className="bg-[#2B2D33] border-t border-[#363940] text-[#E4E6EA] mt-auto">
@@ -350,6 +352,44 @@ export function PublicFooter({
 
         <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-[#9EA3AC]">
           <span>© {new Date().getFullYear()} EducaSuite 360. Todos los derechos reservados.</span>
+          <div className="flex flex-wrap items-center justify-center gap-4">
+            <a
+              href="/terminos"
+              onClick={(e) => {
+                if (onNavigateLegal) {
+                  e.preventDefault();
+                  onNavigateLegal('terminos');
+                }
+              }}
+              className="hover:text-white underline transition"
+            >
+              Términos y condiciones
+            </a>
+            <a
+              href="/privacidad"
+              onClick={(e) => {
+                if (onNavigateLegal) {
+                  e.preventDefault();
+                  onNavigateLegal('privacidad');
+                }
+              }}
+              className="hover:text-white underline transition"
+            >
+              Política de privacidad
+            </a>
+            <a
+              href="/reembolsos"
+              onClick={(e) => {
+                if (onNavigateLegal) {
+                  e.preventDefault();
+                  onNavigateLegal('reembolsos');
+                }
+              }}
+              className="hover:text-white underline transition"
+            >
+              Política de reembolsos
+            </a>
+          </div>
           <span className="font-mono">Acreditación digital con código único y QR verificable</span>
         </div>
       </div>

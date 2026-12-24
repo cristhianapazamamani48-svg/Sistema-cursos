@@ -47,6 +47,7 @@ import GuidedTour, { hasSeenTour, markTourSeen } from './GuidedTour';
 import NotificationBell, { type NotificationItem } from './NotificationBell';
 import CheckoutView, { type CheckoutCourse, type CheckoutExistingOrder } from './CheckoutView';
 import SaleReceiptModal from './SaleReceiptModal';
+import LegalPageView, { type LegalDocKey, LEGAL_VERSION } from './LegalPageView';
 import ConfettiCelebration from './ConfettiCelebration';
 import LoadingSkeleton from './LoadingSkeleton';
 import EmptyState from './EmptyState';
@@ -205,6 +206,16 @@ export default function App() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
+  const [acceptedLegal, setAcceptedLegal] = useState(false);
+  const [pendingGoogleToken, setPendingGoogleToken] = useState<string | null>(null);
+  const [pendingGoogleLegalChecked, setPendingGoogleLegalChecked] = useState(false);
+  const [legalRoute, setLegalRoute] = useState<LegalDocKey | null>(() => {
+    const path = window.location.pathname.replace(/\/+$/, '');
+    if (path === '/terminos') return 'terminos';
+    if (path === '/privacidad') return 'privacidad';
+    if (path === '/reembolsos') return 'reembolsos';
+    return null;
+  });
   const [authMsg, setAuthMsg] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
   const [toast, setToast] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
 
@@ -222,7 +233,7 @@ export default function App() {
   const [verifyCertificateCode, setVerifyCertificateCode] = useState<string | null>(null);
   const [isVerifyModalOpen, setIsVerifyModalOpen] = useState(false);
 
-  // Capturar parámetro ?verify=CODE en la URL al cargar
+  // Capturar parámetro ?verify=CODE en la URL al cargar y sincronizar historial en rutas legales
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const verify = params.get('verify');
@@ -230,7 +241,36 @@ export default function App() {
       setVerifyCertificateCode(verify);
       setIsVerifyModalOpen(true);
     }
+
+    const handlePopState = () => {
+      const path = window.location.pathname.replace(/\/+$/, '');
+      if (path === '/terminos') setLegalRoute('terminos');
+      else if (path === '/privacidad') setLegalRoute('privacidad');
+      else if (path === '/reembolsos') setLegalRoute('reembolsos');
+      else setLegalRoute(null);
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
   }, []);
+
+  const navigateToLegalPage = (doc: LegalDocKey) => {
+    const targetPath = `/${doc}`;
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState({}, '', targetPath);
+    }
+    setLegalRoute(doc);
+    setAuthModalOpen(false);
+    setIsFullScreenLogin(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const exitLegalPage = () => {
+    if (window.location.pathname !== '/') {
+      window.history.pushState({}, '', '/');
+    }
+    setLegalRoute(null);
+  };
 
   // Limpiar completamente todo el estado de la sesión anterior
   const purgeAllSessionState = () => {
@@ -252,6 +292,9 @@ export default function App() {
     setEmail('');
     setPassword('');
     setFullName('');
+    setAcceptedLegal(false);
+    setPendingGoogleToken(null);
+    setPendingGoogleLegalChecked(false);
     setAuthMsg(null);
     setAuthModalOpen(false);
     setGlobalCsrfToken('');
@@ -729,10 +772,23 @@ export default function App() {
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthMsg(null);
+    if (!acceptedLegal) {
+      setAuthMsg({
+        type: 'error',
+        text: 'Debes aceptar los términos y la política de privacidad para crear tu cuenta.',
+      });
+      return;
+    }
     try {
       const res = await api('/api/auth/register', {
         method: 'POST',
-        body: JSON.stringify({ email, password, fullName }),
+        body: JSON.stringify({
+          email,
+          password,
+          fullName,
+          acceptedLegal: true,
+          legalVersion: LEGAL_VERSION,
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || 'Error en el registro');
@@ -740,6 +796,7 @@ export default function App() {
       setAuthMsg({ type: 'success', text: '¡Cuenta creada! Ya puedes iniciar sesión.' });
       setAuthMode('login');
       setPassword('');
+      setAcceptedLegal(false);
     } catch (err: any) {
       setAuthMsg({ type: 'error', text: err.message });
     }
@@ -751,15 +808,31 @@ export default function App() {
     setAuthMode('login');
   };
 
-  const handleGoogleLogin = async (idToken: string) => {
+  const handleGoogleLogin = async (idToken: string, explicitLegalAccepted?: boolean) => {
     setAuthMsg(null);
+    const acceptFlag = explicitLegalAccepted ?? (authMode === 'register' ? acceptedLegal : false);
     try {
       const res = await api('/api/auth/google', {
         method: 'POST',
-        body: JSON.stringify({ idToken }),
+        body: JSON.stringify({
+          idToken,
+          acceptedLegal: acceptFlag,
+          legalVersion: LEGAL_VERSION,
+        }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.message || 'Error al iniciar sesión con Google');
+      if (!res.ok) {
+        if (data?.code === 'LEGAL_ACCEPTANCE_REQUIRED') {
+          setPendingGoogleToken(idToken);
+          setPendingGoogleLegalChecked(false);
+          setAuthMsg({
+            type: 'error',
+            text: data.message || 'Debes aceptar los términos y la política de privacidad para continuar con Google.',
+          });
+          return;
+        }
+        throw new Error(data.message || 'Error al iniciar sesión con Google');
+      }
 
       setCurrentUser(data.user);
       if (data.csrfToken) {
@@ -771,6 +844,9 @@ export default function App() {
       setEmail('');
       setPassword('');
       setFullName('');
+      setAcceptedLegal(false);
+      setPendingGoogleToken(null);
+      setPendingGoogleLegalChecked(false);
       showToast('success', `¡Bienvenido, ${data.user.fullName}!`);
       navigateToRoleHome(data.user);
     } catch (err: any) {
@@ -1240,6 +1316,38 @@ export default function App() {
               />
             </div>
 
+            {authMode === 'register' && (
+              <label className="flex items-start gap-2.5 text-xs text-[#555861] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={acceptedLegal}
+                  onChange={(e) => setAcceptedLegal(e.target.checked)}
+                  className="mt-0.5 rounded border-[#D1D5DB] text-[#F2412C] focus:ring-[#F2412C]"
+                />
+                <span>
+                  Acepto los{' '}
+                  <a
+                    href="/terminos"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-bold text-[#F2412C] hover:underline"
+                  >
+                    términos y condiciones
+                  </a>{' '}
+                  y la{' '}
+                  <a
+                    href="/privacidad"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-bold text-[#F2412C] hover:underline"
+                  >
+                    política de privacidad
+                  </a>
+                  .
+                </span>
+              </label>
+            )}
+
             <button
               type="submit"
               className="w-full py-3 bg-[#F2412C] hover:bg-[#d4321e] text-white rounded-xl font-bold text-xs shadow-md shadow-[#F2412C]/20 transition cursor-pointer flex items-center justify-center gap-2 mt-2"
@@ -1250,8 +1358,63 @@ export default function App() {
           </form>
 
           {/* Continuar con Google (Login y Registro) */}
-          <div className="mt-4">
-            <GoogleAuthButton onCredential={handleGoogleLogin} />
+          <div className="mt-4 space-y-3">
+            {pendingGoogleToken ? (
+              <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 space-y-3 text-xs">
+                <p className="font-bold text-amber-950">
+                  Primera vez con Google: acepta las políticas para completar tu acceso.
+                </p>
+                <label className="flex items-start gap-2 text-[#2B2D33] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={pendingGoogleLegalChecked}
+                    onChange={(e) => setPendingGoogleLegalChecked(e.target.checked)}
+                    className="mt-0.5 rounded border-[#D1D5DB] text-[#F2412C]"
+                  />
+                  <span>
+                    Acepto los{' '}
+                    <a href="/terminos" target="_blank" rel="noreferrer" className="font-bold text-[#F2412C] underline">
+                      términos
+                    </a>{' '}
+                    y la{' '}
+                    <a href="/privacidad" target="_blank" rel="noreferrer" className="font-bold text-[#F2412C] underline">
+                      política de privacidad
+                    </a>
+                    .
+                  </span>
+                </label>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={!pendingGoogleLegalChecked}
+                    onClick={() => handleGoogleLogin(pendingGoogleToken, true)}
+                    className="flex-1 py-2 px-3 rounded-xl bg-[#F2412C] hover:bg-[#d4321e] disabled:opacity-50 text-white font-bold transition cursor-pointer"
+                  >
+                    Aceptar y continuar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPendingGoogleToken(null);
+                      setPendingGoogleLegalChecked(false);
+                    }}
+                    className="px-3 py-2 rounded-xl bg-white border border-[#D1D5DB] text-[#555861] font-bold cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <GoogleAuthButton onCredential={handleGoogleLogin} />
+            )}
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-3 text-[11px] text-[#636870]">
+            <a href="/terminos" onClick={(e) => { e.preventDefault(); navigateToLegalPage('terminos'); }} className="hover:underline">Términos</a>
+            <span>•</span>
+            <a href="/privacidad" onClick={(e) => { e.preventDefault(); navigateToLegalPage('privacidad'); }} className="hover:underline">Privacidad</a>
+            <span>•</span>
+            <a href="/reembolsos" onClick={(e) => { e.preventDefault(); navigateToLegalPage('reembolsos'); }} className="hover:underline">Reembolsos</a>
           </div>
 
           {/* Alternar entre login / registro y salir al catálogo */}
@@ -1322,7 +1485,67 @@ export default function App() {
         </div>
       )}
 
-      {!currentUser ? (
+      {legalRoute ? (
+        <div className="flex-1 flex flex-col min-w-0">
+          <PublicHeader
+            activeTab="landing"
+            onNavigate={(tab) => {
+              exitLegalPage();
+              setActiveTab(tab);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onOpenLogin={() => {
+              exitLegalPage();
+              setAuthMode('login');
+              setAuthMsg(null);
+              setAuthModalOpen(true);
+            }}
+            onOpenRegister={() => {
+              exitLegalPage();
+              setAuthMode('register');
+              setAuthMsg(null);
+              setAuthModalOpen(true);
+            }}
+            onOpenVerify={(code) => {
+              if (code) setVerifyCertificateCode(code);
+              setIsVerifyModalOpen(true);
+            }}
+          />
+
+          <main className="flex-1">
+            <LegalPageView
+              docKey={legalRoute}
+              onNavigateLegal={(doc) => navigateToLegalPage(doc)}
+              onBack={exitLegalPage}
+            />
+          </main>
+
+          <PublicFooter
+            onNavigate={(tab) => {
+              exitLegalPage();
+              setActiveTab(tab);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onOpenLogin={() => {
+              exitLegalPage();
+              setAuthMode('login');
+              setAuthMsg(null);
+              setAuthModalOpen(true);
+            }}
+            onOpenRegister={() => {
+              exitLegalPage();
+              setAuthMode('register');
+              setAuthMsg(null);
+              setAuthModalOpen(true);
+            }}
+            onOpenVerify={(code) => {
+              if (code) setVerifyCertificateCode(code);
+              setIsVerifyModalOpen(true);
+            }}
+            onNavigateLegal={(doc) => navigateToLegalPage(doc)}
+          />
+        </div>
+      ) : !currentUser ? (
         /* ============================================================== */
         /* LAYOUT PÚBLICO (SIN SESIÓN): INICIO PÚBLICO / CATÁLOGO / DETALLE */
         /* ============================================================== */
@@ -1405,6 +1628,7 @@ export default function App() {
               if (code) setVerifyCertificateCode(code);
               setIsVerifyModalOpen(true);
             }}
+            onNavigateLegal={(doc) => navigateToLegalPage(doc)}
           />
         </div>
       ) : (
@@ -2263,6 +2487,42 @@ export default function App() {
           </div>
         )}
             </main>
+
+            <footer className="px-4 sm:px-8 py-4 border-t border-[#D1D5DB]/70 bg-white/60 text-[11px] text-[#555861] flex flex-col sm:flex-row items-center justify-between gap-2 max-w-7xl w-full mx-auto">
+              <span>© {new Date().getFullYear()} EducaSuite 360</span>
+              <div className="flex flex-wrap items-center gap-4">
+                <a
+                  href="/terminos"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateToLegalPage('terminos');
+                  }}
+                  className="hover:text-[#F2412C] underline transition"
+                >
+                  Términos y condiciones
+                </a>
+                <a
+                  href="/privacidad"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateToLegalPage('privacidad');
+                  }}
+                  className="hover:text-[#F2412C] underline transition"
+                >
+                  Política de privacidad
+                </a>
+                <a
+                  href="/reembolsos"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateToLegalPage('reembolsos');
+                  }}
+                  className="hover:text-[#F2412C] underline transition"
+                >
+                  Política de reembolsos
+                </a>
+              </div>
+            </footer>
           </div>
         </>
       )}
@@ -2375,6 +2635,38 @@ export default function App() {
                 />
               </div>
 
+              {authMode === 'register' && (
+                <label className="flex items-start gap-2.5 text-xs text-[#9EA3AC] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={acceptedLegal}
+                    onChange={(e) => setAcceptedLegal(e.target.checked)}
+                    className="mt-0.5 rounded border-[#363940] bg-[#1A1C20] text-[#F2412C]"
+                  />
+                  <span>
+                    Acepto los{' '}
+                    <a
+                      href="/terminos"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-bold text-[#F2412C] hover:underline"
+                    >
+                      términos y condiciones
+                    </a>{' '}
+                    y la{' '}
+                    <a
+                      href="/privacidad"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-bold text-[#F2412C] hover:underline"
+                    >
+                      política de privacidad
+                    </a>
+                    .
+                  </span>
+                </label>
+              )}
+
               <button
                 type="submit"
                 className="w-full bg-[#F2412C] hover:bg-[#F5543F] text-white font-bold text-xs py-3 rounded-xl transition shadow-lg shadow-[#F2412C]/30 cursor-pointer"
@@ -2384,7 +2676,54 @@ export default function App() {
             </form>
 
             {/* Continuar con Google (Login y Registro) */}
-            <GoogleAuthButton onCredential={handleGoogleLogin} />
+            {pendingGoogleToken ? (
+              <div className="p-3.5 rounded-2xl bg-[#1A1C20] border border-amber-500/40 space-y-3 text-xs">
+                <p className="font-bold text-amber-300">
+                  Primera vez con Google: acepta las políticas para completar tu acceso.
+                </p>
+                <label className="flex items-start gap-2 text-[#E4E6EA] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={pendingGoogleLegalChecked}
+                    onChange={(e) => setPendingGoogleLegalChecked(e.target.checked)}
+                    className="mt-0.5 rounded border-[#363940] bg-[#1A1C20] text-[#F2412C]"
+                  />
+                  <span>
+                    Acepto los{' '}
+                    <a href="/terminos" target="_blank" rel="noreferrer" className="font-bold text-[#F2412C] underline">
+                      términos
+                    </a>{' '}
+                    y la{' '}
+                    <a href="/privacidad" target="_blank" rel="noreferrer" className="font-bold text-[#F2412C] underline">
+                      política de privacidad
+                    </a>
+                    .
+                  </span>
+                </label>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={!pendingGoogleLegalChecked}
+                    onClick={() => handleGoogleLogin(pendingGoogleToken, true)}
+                    className="flex-1 py-2 px-3 rounded-xl bg-[#F2412C] hover:bg-[#F5543F] disabled:opacity-50 text-white font-bold transition cursor-pointer"
+                  >
+                    Aceptar y continuar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPendingGoogleToken(null);
+                      setPendingGoogleLegalChecked(false);
+                    }}
+                    className="px-3 py-2 rounded-xl bg-[#2B2D33] border border-[#363940] text-[#9EA3AC] font-bold cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <GoogleAuthButton onCredential={handleGoogleLogin} />
+            )}
 
             <div className="text-center pt-2 border-t border-[#363940]">
               <button

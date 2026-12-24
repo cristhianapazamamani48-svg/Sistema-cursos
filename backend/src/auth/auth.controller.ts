@@ -89,6 +89,8 @@ export class AuthController {
   ) {
     const parseResult = googleLoginSchema.safeParse({
       idToken: body?.idToken ?? body?.credential,
+      acceptedLegal: body?.acceptedLegal,
+      legalVersion: body?.legalVersion,
     });
 
     if (!parseResult.success) {
@@ -104,6 +106,10 @@ export class AuthController {
     const { rawToken, user, csrfToken } = await this.authService.loginWithGoogle(
       parseResult.data.idToken,
       { ip, userAgent },
+      {
+        acceptedLegal: parseResult.data.acceptedLegal,
+        legalVersion: parseResult.data.legalVersion,
+      },
     );
 
     this.setSessionCookie(res, rawToken);
