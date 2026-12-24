@@ -35,6 +35,11 @@ FROM node:22-alpine AS production
 
 WORKDIR /app
 
+# Cliente PostgreSQL compatible con PostgreSQL 18 (Railway) para ejecutar pg_dump en backup.js
+RUN apk add --no-cache postgresql18-client \
+  || apk add --no-cache --repository=https://dl-cdn.alpinelinux.org/alpine/edge/main postgresql18-client \
+  || apk add --no-cache postgresql-client
+
 COPY backend/package*.json ./
 RUN npm ci --omit=dev
 

@@ -72,16 +72,21 @@ El script [backend/scripts/backup.js](backend/scripts/backup.js) genera respaldo
 - **Almacenamiento S3 compatible (`BACKUP_DEST=s3`):** compatible con AWS S3, Cloudflare R2, MinIO o Railway Buckets usando las variables `BACKUP_S3_ENDPOINT`, `BACKUP_S3_REGION`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`, `BACKUP_S3_PREFIX` y `BACKUP_S3_FORCE_PATH_STYLE`.
 
 ### Programar respaldo diario en Railway (Cron)
-1. En tu proyecto de Railway, crea un nuevo servicio conectado al mismo repositorio (o duplica la configuración del backend) y asegúrate de tener `postgresql-client` instalado en la imagen (en Alpine: `apk add --no-cache postgresql16-client`) o usa una imagen con `pg_dump` disponible.
-2. Configura las variables compartidas del servicio:
+1. El [Dockerfile](Dockerfile) ya instala `postgresql18-client` (`pg_dump` compatible con PostgreSQL 18) en la etapa `production` y el contenedor incluye el comando `npm run backup` (`node scripts/backup.js`).
+2. En tu proyecto de Railway, crea un nuevo servicio conectado al mismo repositorio usando el mismo `Dockerfile`.
+3. Configura las variables del servicio de respaldo:
    - `DATABASE_URL=${{Postgres.DATABASE_URL}}`
    - `BACKUP_DEST=s3` (recomendado en Railway, ya que el disco del contenedor sin volumen es efímero) y tus credenciales `BACKUP_S3_*`
    - `BACKUP_RETENTION_COUNT=14`
-3. En **Settings → Cron Schedule** del servicio de respaldo, asigna la expresión diaria (por ejemplo `0 3 * * *` para las 03:00 UTC) y como **Start Command**:
+4. En **Settings → Cron Schedule** del servicio de respaldo, asigna la expresión diaria (por ejemplo `0 3 * * *` para las 03:00 UTC) y como **Start Command**:
    ```bash
-   node backend/scripts/backup.js
+   npm run backup
    ```
-   *(Si el servicio tiene Root Directory en `/backend`, usa `node scripts/backup.js`).*
+5. Para comprobar manualmente dentro de la imagen Docker que `pg_dump` y `backup.js` funcionan:
+   ```bash
+   docker build -t educasuite-prod .
+   docker run --rm --env-file backend/.env educasuite-prod sh -c "pg_dump --version && npm run backup"
+   ```
 
 ### Cómo restaurar un respaldo `.sql.gz`
 1. Descarga el archivo `educasuite-backup-YYYYMMDD-HHMMSS.sql.gz` desde tu bucket S3 o carpeta de respaldos.
