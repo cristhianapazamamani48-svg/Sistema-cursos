@@ -7,6 +7,12 @@
    Toques de Acento: Rojo Tomate (#F2412C)
    ======================================================== */
 @layer base {
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
   body {
     background-color: #E4E6EA;
     color: #2B2D33;

@@ -340,7 +340,7 @@ export default function Sidebar({
         {/* Botón cerrar en móvil */}
         <button
           onClick={onCloseMobile}
-          className="md:hidden p-2 rounded-xl text-[#9EA3AC] hover:text-white hover:bg-[#363940] transition cursor-pointer"
+          className="md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#9EA3AC] hover:text-white hover:bg-[#363940] transition cursor-pointer"
           aria-label="Cerrar menú"
         >
           <X className="w-5 h-5" />
@@ -359,7 +359,7 @@ export default function Sidebar({
             <button
               key={item.id}
               onClick={item.onClick}
-              className={`w-full flex items-center gap-3.5 px-3.5 py-3 rounded-2xl text-xs font-bold transition duration-150 cursor-pointer text-left ${item.isActive
+              className={`w-full min-h-[44px] flex items-center gap-3.5 px-3.5 py-3 rounded-2xl text-xs font-bold transition duration-150 cursor-pointer text-left ${item.isActive
                   ? 'bg-[#F2412C] text-white shadow-md shadow-[#F2412C]/20'
                   : 'text-[#E4E6EA]/80 hover:text-white hover:bg-[#363940]'
                 }`}
@@ -380,7 +380,7 @@ export default function Sidebar({
                 onOpenVerify();
                 onCloseMobile();
               }}
-              className="w-full flex items-center gap-3.5 px-3.5 py-2.5 rounded-2xl text-xs font-bold transition text-[#9EA3AC] hover:text-white hover:bg-[#363940] cursor-pointer text-left"
+              className="w-full min-h-[44px] flex items-center gap-3.5 px-3.5 py-2.5 rounded-2xl text-xs font-bold transition text-[#9EA3AC] hover:text-white hover:bg-[#363940] cursor-pointer text-left"
             >
               <Award className="w-4 h-4 text-amber-500 shrink-0" />
               <span className="truncate">Validar Certificado</span>
@@ -396,7 +396,7 @@ export default function Sidebar({
                 onNavigate('profile');
                 onCloseMobile();
               }}
-              className={`w-full flex items-center gap-3.5 px-3.5 py-2.5 rounded-2xl text-xs font-bold transition cursor-pointer text-left ${activeTab === 'profile'
+              className={`w-full min-h-[44px] flex items-center gap-3.5 px-3.5 py-2.5 rounded-2xl text-xs font-bold transition cursor-pointer text-left ${activeTab === 'profile'
                   ? 'bg-[#F2412C] text-white shadow-md shadow-[#F2412C]/20'
                   : 'text-[#E4E6EA]/80 hover:text-white hover:bg-[#363940]'
                 }`}
@@ -434,7 +434,7 @@ export default function Sidebar({
                 onCloseMobile();
               }}
               title="Cerrar sesión"
-              className="p-2 rounded-xl text-[#9EA3AC] hover:text-[#F2412C] hover:bg-[#363940] transition cursor-pointer shrink-0"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#9EA3AC] hover:text-[#F2412C] hover:bg-[#363940] transition cursor-pointer shrink-0"
               aria-label="Cerrar sesión"
             >
               <LogOut className="w-4 h-4" />
@@ -446,7 +446,7 @@ export default function Sidebar({
               onOpenAuth();
               onCloseMobile();
             }}
-            className="w-full flex items-center justify-center gap-2 bg-[#F2412C] hover:bg-[#D93522] text-white text-xs font-bold py-3 px-4 rounded-2xl shadow-md shadow-[#F2412C]/20 transition cursor-pointer"
+            className="w-full min-h-[44px] flex items-center justify-center gap-2 bg-[#F2412C] hover:bg-[#D93522] text-white text-xs font-bold py-3 px-4 rounded-2xl shadow-md shadow-[#F2412C]/20 transition cursor-pointer"
           >
             <LogIn className="w-4 h-4" />
             <span>Iniciar Sesión</span>

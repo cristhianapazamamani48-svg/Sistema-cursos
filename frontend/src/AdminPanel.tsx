@@ -837,21 +837,21 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
     <div className="space-y-6">
 
       {/* Barra Superior */}
-      <div className="bg-white rounded-3xl border border-[#D1D5DB] p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-white rounded-3xl border border-[#D1D5DB] p-4 sm:p-6 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <span className="text-[11px] font-extrabold uppercase tracking-wider bg-[#F2412C]/10 text-[#F2412C] border border-[#F2412C]/20 px-2.5 py-0.5 rounded-full">
             Panel Administrativo
           </span>
-          <h1 className="text-2xl font-black text-[#2B2D33] mt-1">EducaSuite 360 — Admin</h1>
+          <h1 className="text-xl sm:text-2xl font-black text-[#2B2D33] mt-1">EducaSuite 360 — Admin</h1>
         </div>
 
-        <div className="flex items-center gap-3 flex-wrap">
-          <div className="bg-[#E4E6EA] p-1 rounded-2xl flex items-center gap-1 flex-wrap">
+        <div className="flex items-center gap-2 sm:gap-3 flex-wrap min-w-0">
+          <div className="bg-[#E4E6EA] p-1 rounded-2xl flex items-center gap-1 overflow-x-auto max-w-full">
             {tabs.map(({ key, label, icon: Icon }) => (
               <button
                 key={key}
                 onClick={() => setActiveTab(key)}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
+                className={`min-h-[44px] sm:min-h-0 px-3.5 sm:px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer shrink-0 ${
                   activeTab === key ? 'bg-white text-[#2B2D33] shadow-sm' : 'text-[#636870] hover:text-[#2B2D33]'
                 }`}
               >
@@ -864,7 +864,7 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
           <button
             onClick={handleRefresh}
             title="Refrescar datos"
-            className="p-2.5 bg-[#E4E6EA] hover:bg-[#D1D5DB] border border-[#D1D5DB] text-[#50545C] rounded-2xl transition cursor-pointer"
+            className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center p-2.5 bg-[#E4E6EA] hover:bg-[#D1D5DB] border border-[#D1D5DB] text-[#50545C] rounded-2xl transition cursor-pointer shrink-0"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
@@ -872,7 +872,7 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
           {onClose && (
             <button
               onClick={onClose}
-              className="px-4 py-2 rounded-2xl text-xs font-bold text-[#636870] hover:text-[#2B2D33] hover:bg-[#E4E6EA] transition cursor-pointer"
+              className="min-h-[44px] sm:min-h-0 px-4 py-2 rounded-2xl text-xs font-bold text-[#636870] hover:text-[#2B2D33] hover:bg-[#E4E6EA] transition cursor-pointer"
             >
               Volver al Aula
             </button>
@@ -1990,8 +1990,8 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
       {/* MODAL DETALLE DE ORDEN                                        */}
       {/* ============================================================ */}
       {selectedOrder && (
-        <div className="fixed inset-0 bg-[#2B2D33]/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-3xl border border-[#D1D5DB] p-6 max-w-lg w-full shadow-2xl space-y-5">
+        <div className="fixed inset-0 bg-[#2B2D33]/50 backdrop-blur-sm flex items-center justify-center p-0 sm:p-4 z-50">
+          <div className="bg-white rounded-none sm:rounded-3xl border-0 sm:border border-[#D1D5DB] p-5 sm:p-6 max-w-lg w-full min-h-dvh sm:min-h-0 max-h-dvh sm:max-h-[90vh] overflow-y-auto shadow-2xl space-y-5">
 
             {/* Cabecera modal */}
             <div className="flex items-center justify-between">
@@ -2015,14 +2015,15 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
                   setShowRefundForm(false);
                   setRefundReason('');
                 }}
-                className="p-2 rounded-xl hover:bg-[#E4E6EA] transition cursor-pointer text-[#636870]"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:bg-[#E4E6EA] transition cursor-pointer text-[#636870]"
+                aria-label="Cerrar"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {/* Datos estudiante y curso */}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="p-4 bg-[#E4E6EA] rounded-2xl">
                 <div className="flex items-center gap-2 mb-2">
                   <User className="w-4 h-4 text-[#F2412C]" />
@@ -2250,8 +2251,8 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
       {/* MODAL APROBAR VIDEO                                           */}
       {/* ============================================================ */}
       {approvingVideo && (
-        <div className="fixed inset-0 bg-[#2B2D33]/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-[#2B2D33] rounded-3xl border border-[#40444B] p-6 max-w-md w-full shadow-2xl space-y-4">
+        <div className="fixed inset-0 bg-[#2B2D33]/60 backdrop-blur-sm flex items-center justify-center p-0 sm:p-4 z-50">
+          <div className="bg-[#2B2D33] rounded-none sm:rounded-3xl border-0 sm:border border-[#40444B] p-5 sm:p-6 max-w-md w-full min-h-dvh sm:min-h-0 flex flex-col justify-center shadow-2xl space-y-4">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center">
                 <Check className="w-5 h-5 stroke-[3]" />
@@ -2314,8 +2315,8 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
       {/* MODAL RECHAZAR VIDEO                                          */}
       {/* ============================================================ */}
       {rejectingVideoId && (
-        <div className="fixed inset-0 bg-[#2B2D33]/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-3xl border border-[#D1D5DB] p-8 max-w-md w-full shadow-2xl">
+        <div className="fixed inset-0 bg-[#2B2D33]/40 backdrop-blur-sm flex items-center justify-center p-0 sm:p-4 z-50">
+          <div className="bg-white rounded-none sm:rounded-3xl border-0 sm:border border-[#D1D5DB] p-6 sm:p-8 max-w-md w-full min-h-dvh sm:min-h-0 flex flex-col justify-center shadow-2xl">
             <h3 className="text-lg font-black text-[#2B2D33]">Motivo del Rechazo</h3>
             <p className="text-xs text-[#636870] mt-1">
               Es obligatorio indicar la razón por la cual este video no es apto
@@ -2349,8 +2350,8 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
       {/* MODAL CREAR USUARIO                                           */}
       {/* ============================================================ */}
       {showNewUserModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-3xl border border-[#D1D5DB] max-w-md w-full p-6 shadow-2xl space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:p-4">
+          <div className="bg-white rounded-none sm:rounded-3xl border-0 sm:border border-[#D1D5DB] max-w-md w-full min-h-dvh sm:min-h-0 max-h-dvh sm:max-h-[90vh] overflow-y-auto p-5 sm:p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-[#E4E6EA]">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-xl bg-[#F2412C]/10 flex items-center justify-center text-[#F2412C]">
@@ -2450,8 +2451,8 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
 
       {/* Modal: Registrar Factura */}
       {invoiceTargetItem && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-[#D1D5DB] rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-0 sm:p-4">
+          <div className="bg-white border-0 sm:border border-[#D1D5DB] rounded-none sm:rounded-3xl max-w-md w-full min-h-dvh sm:min-h-0 max-h-dvh sm:max-h-[90vh] overflow-y-auto p-5 sm:p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-[#E4E6EA]">
               <div className="flex items-center gap-2">
                 <FileText className="w-5 h-5 text-[#F2412C]" />
@@ -2547,8 +2548,8 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
 
       {/* Modal: Anular Factura */}
       {voidTargetItem && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-[#D1D5DB] rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-0 sm:p-4">
+          <div className="bg-white border-0 sm:border border-[#D1D5DB] rounded-none sm:rounded-3xl max-w-md w-full min-h-dvh sm:min-h-0 max-h-dvh sm:max-h-[90vh] overflow-y-auto p-5 sm:p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-[#E4E6EA]">
               <div className="flex items-center gap-2">
                 <AlertCircle className="w-5 h-5 text-rose-600" />
@@ -2610,8 +2611,8 @@ export default function AdminPanel({ onClose, initialTab }: AdminPanelProps) {
 
       {/* Modal: Vista Previa de Factura */}
       {invoicePreviewUrl && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-[#D1D5DB] rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-0 sm:p-4">
+          <div className="bg-white border-0 sm:border border-[#D1D5DB] rounded-none sm:rounded-3xl max-w-2xl w-full h-dvh sm:h-auto max-h-dvh sm:max-h-[92vh] p-4 sm:p-6 shadow-2xl flex flex-col justify-between gap-4">
             <div className="flex items-center justify-between pb-3 border-b border-[#E4E6EA]">
               <div className="flex items-center gap-2">
                 <FileText className="w-5 h-5 text-[#F2412C]" />

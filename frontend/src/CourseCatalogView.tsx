@@ -228,7 +228,7 @@ export default function CourseCatalogView({
               <div className="flex flex-wrap items-center gap-3 pt-2">
                 <button
                   onClick={() => onViewDetails(featuredCourse.slug)}
-                  className="px-5 py-3 bg-white hover:bg-slate-50 text-[#2B2D33] border border-[#D1D5DB] rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
+                  className="min-h-[44px] px-5 py-3 bg-white hover:bg-slate-50 text-[#2B2D33] border border-[#D1D5DB] rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
                 >
                   Ver Temario Completo
                 </button>
@@ -236,7 +236,7 @@ export default function CourseCatalogView({
                 {myCourses.some((mc) => mc.courseId === featuredCourse.id) ? (
                   <button
                     onClick={() => onEnterClassroom(featuredCourse.slug)}
-                    className="inline-flex items-center gap-2 px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black transition cursor-pointer shadow-md shadow-emerald-600/20"
+                    className="min-h-[44px] inline-flex items-center gap-2 px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black transition cursor-pointer shadow-md shadow-emerald-600/20"
                   >
                     <Play className="w-4 h-4 fill-current" />
                     <span>Continuar Curso</span>
@@ -244,7 +244,7 @@ export default function CourseCatalogView({
                 ) : (
                   <button
                     onClick={() => onEnrollOrBuy(featuredCourse.id, featuredCourse.price)}
-                    className="inline-flex items-center gap-2 px-6 py-3 bg-[#F2412C] hover:bg-[#d93520] text-white rounded-xl text-xs font-black transition cursor-pointer shadow-md shadow-[#F2412C]/20"
+                    className="min-h-[44px] inline-flex items-center gap-2 px-6 py-3 bg-[#F2412C] hover:bg-[#d93520] text-white rounded-xl text-xs font-black transition cursor-pointer shadow-md shadow-[#F2412C]/20"
                   >
                     <span>{Number(featuredCourse.price) === 0 ? 'Inscribirme Gratis' : 'Comprar Curso'}</span>
                     <ArrowRight className="w-4 h-4" />
@@ -267,8 +267,8 @@ export default function CourseCatalogView({
           </div>
 
           {/* Filtro de precio (Todos / Gratis / De Pago) */}
-          <div className="inline-flex items-center gap-1.5 bg-white p-1.5 rounded-2xl border border-[#D1D5DB] shadow-xs self-start md:self-auto">
-            <span className="text-[11px] font-bold text-[#555861] px-2">Precio:</span>
+          <div className="inline-flex items-center gap-1.5 bg-white p-1.5 rounded-2xl border border-[#D1D5DB] shadow-xs self-start md:self-auto max-w-full overflow-x-auto">
+            <span className="text-[11px] font-bold text-[#555861] px-2 shrink-0">Precio:</span>
             {(
               [
                 { id: 'all', label: 'Todos' },
@@ -281,7 +281,7 @@ export default function CourseCatalogView({
                 <button
                   key={flt.id}
                   onClick={() => onPriceFilterChange(flt.id)}
-                  className={`px-3 py-1 rounded-xl text-xs font-bold transition cursor-pointer ${
+                  className={`min-h-[44px] sm:min-h-0 px-3.5 py-2 sm:py-1 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 ${
                     isActive
                       ? 'bg-[#2B2D33] text-white shadow-xs'
                       : 'text-[#555861] hover:text-[#2B2D33] hover:bg-slate-100'
@@ -302,7 +302,7 @@ export default function CourseCatalogView({
               <button
                 key={cat.id}
                 onClick={() => setSelectedCategory(cat.id)}
-                className={`px-4 py-2 rounded-2xl text-xs font-bold whitespace-nowrap transition-all duration-200 cursor-pointer shrink-0 border ${
+                className={`min-h-[44px] sm:min-h-0 px-4 py-2 rounded-2xl text-xs font-bold whitespace-nowrap transition-all duration-200 cursor-pointer shrink-0 border ${
                   isSelected
                     ? 'bg-[#F2412C] text-white border-[#F2412C] shadow-md shadow-[#F2412C]/20'
                     : 'bg-white text-[#555861] border-[#D1D5DB] hover:border-[#2B2D33] hover:text-[#2B2D33]'

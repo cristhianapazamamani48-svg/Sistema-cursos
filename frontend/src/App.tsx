@@ -1801,7 +1801,7 @@ export default function App() {
                 <button
                   data-tour="mobile-menu-btn"
                   onClick={() => setIsMobileMenuOpen(true)}
-                  className="p-2 rounded-xl bg-[#363940] text-white hover:bg-[#40444B] transition cursor-pointer shrink-0"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-[#363940] text-white hover:bg-[#40444B] transition cursor-pointer shrink-0"
                   aria-label="Abrir menú"
                 >
                   <Menu className="w-5 h-5" />
@@ -1948,7 +1948,7 @@ export default function App() {
               </div>
               <button
                 onClick={loadMyOrders}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-white hover:bg-slate-100 text-[#2B2D33] text-xs font-bold rounded-xl border border-[#D1D5DB] transition cursor-pointer self-start sm:self-auto"
+                className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-2 px-4 py-2 bg-white hover:bg-slate-100 text-[#2B2D33] text-xs font-bold rounded-xl border border-[#D1D5DB] transition cursor-pointer self-start sm:self-auto"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Actualizar</span>
@@ -1975,9 +1975,179 @@ export default function App() {
                 }}
               />
             ) : (
-              <div className="bg-white border border-[#D1D5DB] rounded-3xl overflow-hidden shadow-xs">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
+              <>
+                {/* Vista Móvil en Tarjetas (< 768px) */}
+                <div className="md:hidden space-y-3">
+                  {myOrders.map((order) => {
+                    const isPending = order.status === 'pending';
+                    const isPaid = order.status === 'paid' || order.status === 'completed';
+                    const isRejected = order.status === 'rejected' || order.status === 'failed';
+                    const isRefunded = order.status === 'refunded';
+                    const catalogMatch = catalog.find((c) => c.id === Number(order.courseId));
+
+                    return (
+                      <div
+                        key={`card-${order.id}`}
+                        className="bg-white border border-[#D1D5DB] rounded-2xl p-4 shadow-xs space-y-3 text-xs"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-mono font-black text-[#2B2D33]">#{order.id}</span>
+                              {isPaid && order.saleNumber && (
+                                <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-black">
+                                  VTA-{String(order.saleNumber).padStart(6, '0')}
+                                </span>
+                              )}
+                            </div>
+                            <h3 className="font-bold text-[#2B2D33] mt-1 line-clamp-2">
+                              {order.courseTitle || order.courseSlug || `Curso #${order.courseId}`}
+                            </h3>
+                          </div>
+                          <span className="font-black text-[#2B2D33] shrink-0">
+                            {order.amount} {order.currency || 'BOB'}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] text-[#555861]">
+                          <span>
+                            {order.createdAt ? new Date(order.createdAt).toLocaleDateString() : '—'}
+                          </span>
+                          {isPending ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-amber-100 text-amber-900 border border-amber-300">
+                              <Clock className="w-3 h-3 text-amber-600" />
+                              Pendiente
+                            </span>
+                          ) : isPaid ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-emerald-100 text-emerald-900 border border-emerald-300">
+                              <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                              Aprobado
+                            </span>
+                          ) : isRejected ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-rose-100 text-rose-900 border border-rose-300">
+                              <AlertCircle className="w-3 h-3 text-rose-600" />
+                              Rechazado
+                            </span>
+                          ) : isRefunded ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-purple-100 text-purple-900 border border-purple-300">
+                              <RotateCcw className="w-3 h-3 text-purple-600" />
+                              Reembolsado
+                            </span>
+                          ) : (
+                            <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#E4E6EA] text-[#555861]">
+                              {order.status}
+                            </span>
+                          )}
+                        </div>
+
+                        {(order.billingNit || order.billingName) && (
+                          <div className="bg-[#F8F9FA] rounded-xl px-3 py-2 border border-[#E4E6EA] text-[11px]">
+                            <span className="font-bold text-[#2B2D33]">
+                              {order.billingName || 'Sin razón social'}
+                            </span>
+                            {order.billingNit && (
+                              <span className="text-[#555861] font-mono ml-2">NIT/CI: {order.billingNit}</span>
+                            )}
+                          </div>
+                        )}
+
+                        {isRefunded && order.refundReason && (
+                          <p className="text-[11px] text-[#555861] bg-purple-50 border border-purple-200 rounded-xl px-3 py-2">
+                            {order.refundReason}
+                          </p>
+                        )}
+
+                        <div className="flex flex-col gap-2 pt-1">
+                          {order.receiptUrl && (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedReceiptUrl(order.receiptUrl)}
+                              className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-[#2B2D33] hover:text-white text-[#2B2D33] font-bold text-xs border border-[#D1D5DB] transition cursor-pointer"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                              <span>Ver Comprobante</span>
+                            </button>
+                          )}
+
+                          {isPaid && (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedSaleReceiptOrderId(Number(order.id))}
+                              className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition cursor-pointer"
+                            >
+                              <FileDown className="w-4 h-4" />
+                              <span>Descargar Recibo</span>
+                            </button>
+                          )}
+
+                          {order.invoiceNumber && order.invoiceStatus === 'emitida' && order.invoiceFileUrl && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (String(order.invoiceFileUrl).startsWith('http')) {
+                                  window.open(order.invoiceFileUrl, '_blank', 'noopener,noreferrer');
+                                } else {
+                                  setSelectedReceiptUrl(order.invoiceFileUrl);
+                                }
+                              }}
+                              className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#2B2D33] hover:bg-[#1E2024] text-white font-bold text-xs shadow-xs transition cursor-pointer"
+                            >
+                              <FileText className="w-4 h-4" />
+                              <span>Factura #{order.invoiceNumber}</span>
+                            </button>
+                          )}
+
+                          {order.invoiceNumber && order.invoiceStatus === 'anulada' && (
+                            <span
+                              title={order.invoiceVoidReason || undefined}
+                              className="w-full text-center px-3 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold line-through"
+                            >
+                              Factura #{order.invoiceNumber} (Anulada)
+                            </span>
+                          )}
+
+                          {isPending && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openCheckoutForCourse(
+                                  {
+                                    id: Number(order.courseId),
+                                    title: order.courseTitle || `Curso #${order.courseId}`,
+                                    slug: order.courseSlug || catalogMatch?.slug || '',
+                                    description: catalogMatch?.description,
+                                    thumbnailUrl: catalogMatch?.thumbnailUrl,
+                                    price: String(order.amount),
+                                    currency: order.currency || 'BOB',
+                                  },
+                                  {
+                                    id: Number(order.id),
+                                    courseId: Number(order.courseId),
+                                    amount: String(order.amount),
+                                    currency: order.currency || 'BOB',
+                                    status: order.status,
+                                    receiptUrl: order.receiptUrl,
+                                    billingNit: order.billingNit,
+                                    billingName: order.billingName,
+                                  },
+                                  'my-orders',
+                                )
+                              }
+                              className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#F2412C] hover:bg-[#D93522] text-white font-bold text-xs transition cursor-pointer"
+                            >
+                              <span>{order.receiptUrl ? 'Actualizar Comprobante' : 'Subir Comprobante'}</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Vista Escritorio en Tabla (>= 768px) */}
+                <div className="hidden md:block bg-white border border-[#D1D5DB] rounded-3xl overflow-hidden shadow-xs">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
                     <thead className="bg-[#F8F9FA] border-b border-[#D1D5DB] text-[#555861] uppercase tracking-wider text-[10px] font-black">
                       <tr>
                         <th className="py-3.5 px-4 sm:px-6">Nº Orden</th>
@@ -2156,8 +2326,9 @@ export default function App() {
                       })}
                     </tbody>
                   </table>
+                  </div>
                 </div>
-              </div>
+              </>
             )}
           </div>
         )}
@@ -2290,10 +2461,10 @@ export default function App() {
             })()}
 
             {/* Selector de Pestaña del Aula: Contenido vs Mis Calificaciones */}
-            <div className="flex items-center gap-2 bg-white p-1.5 rounded-2xl border border-[#D1D5DB] w-fit shadow-xs">
+            <div className="flex items-center gap-2 bg-white p-1.5 rounded-2xl border border-[#D1D5DB] w-full sm:w-fit shadow-xs">
               <button
                 onClick={() => setClassroomViewMode('content')}
-                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                className={`flex-1 sm:flex-initial min-h-[44px] flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
                   classroomViewMode === 'content'
                     ? 'bg-[#F2412C] text-white shadow-xs'
                     : 'text-[#555861] hover:text-[#2B2D33]'
@@ -2304,7 +2475,7 @@ export default function App() {
               </button>
               <button
                 onClick={() => setClassroomViewMode('grades')}
-                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                className={`flex-1 sm:flex-initial min-h-[44px] flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
                   classroomViewMode === 'grades'
                     ? 'bg-[#F2412C] text-white shadow-xs'
                     : 'text-[#555861] hover:text-[#2B2D33]'
@@ -2331,9 +2502,9 @@ export default function App() {
             {classroomViewMode === 'content' && (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                 {/* 1. Área del Reproductor y Contenido Central (Arriba en móvil / 8 cols en desktop) */}
-                <div className="lg:col-span-8 order-1 space-y-6">
+                <div className="lg:col-span-8 order-1 space-y-6 min-w-0">
                   {selectedLesson ? (
-                    <div className="bg-white border border-[#D1D5DB] rounded-3xl p-6 space-y-6 shadow-xs">
+                    <div className="bg-white border border-[#D1D5DB] rounded-3xl p-4 sm:p-6 space-y-6 shadow-xs">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div>
                           <span className="text-xs text-[#F2412C] font-bold">Lección Actual</span>
@@ -2681,11 +2852,12 @@ export default function App() {
 
       {/* MODAL DE AUTENTICACIÓN (LOGIN Y REGISTRO CON ACCESO RÁPIDO PARA DEMO) */}
       {authModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#2B2D33] border border-[#363940] rounded-3xl max-w-md w-full p-8 shadow-2xl relative space-y-6">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-0 sm:p-4">
+          <div className="bg-[#2B2D33] border-0 sm:border border-[#363940] rounded-none sm:rounded-3xl max-w-md w-full min-h-dvh sm:min-h-0 max-h-dvh sm:max-h-[92vh] overflow-y-auto p-6 sm:p-8 shadow-2xl relative space-y-6 flex flex-col justify-center">
             <button
               onClick={() => setAuthModalOpen(false)}
-              className="absolute top-5 right-5 text-[#555861] hover:text-white transition"
+              className="absolute top-4 right-4 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#9EA3AC] hover:text-white hover:bg-[#363940] transition cursor-pointer"
+              aria-label="Cerrar"
             >
               ✕
             </button>
@@ -2908,50 +3080,51 @@ export default function App() {
 
       {/* Modal de Vista Previa de Comprobante (Estudiante) */}
       {selectedReceiptUrl && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-[#D1D5DB] rounded-3xl max-w-2xl w-full p-6 shadow-2xl relative space-y-4 animate-fade-in">
-            <div className="flex items-center justify-between pb-3 border-b border-[#E4E6EA]">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-0 sm:p-4">
+          <div className="bg-white border-0 sm:border border-[#D1D5DB] rounded-none sm:rounded-3xl max-w-2xl w-full h-dvh sm:h-auto max-h-dvh sm:max-h-[92vh] p-4 sm:p-6 shadow-2xl relative flex flex-col justify-between gap-4 animate-fade-in">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E4E6EA] shrink-0">
               <div className="flex items-center gap-2">
                 <CreditCard className="w-5 h-5 text-[#F2412C]" />
                 <h3 className="text-base font-black text-[#2B2D33]">Comprobante de Pago</h3>
               </div>
               <button
                 onClick={() => setSelectedReceiptUrl(null)}
-                className="p-1 rounded-xl text-[#555861] hover:text-[#2B2D33] hover:bg-slate-100 transition cursor-pointer"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#555861] hover:text-[#2B2D33] hover:bg-slate-100 transition cursor-pointer"
+                aria-label="Cerrar"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="bg-[#F8F9FA] rounded-2xl p-4 flex items-center justify-center max-h-[70vh] overflow-auto border border-[#D1D5DB]">
+            <div className="bg-[#F8F9FA] rounded-2xl p-3 sm:p-4 flex-1 flex items-center justify-center overflow-auto border border-[#D1D5DB]">
               {selectedReceiptUrl.startsWith('data:application/pdf') || /\.pdf(\?|$)/i.test(selectedReceiptUrl) ? (
                 <iframe
                   src={selectedReceiptUrl}
                   title="Comprobante PDF"
-                  className="w-full h-[55vh] rounded-xl border border-[#D1D5DB] bg-white"
+                  className="w-full h-full min-h-[55vh] rounded-xl border border-[#D1D5DB] bg-white"
                 />
               ) : (
                 <img
                   src={selectedReceiptUrl}
                   alt="Comprobante"
-                  className="max-h-[60vh] max-w-full rounded-xl object-contain shadow-sm"
+                  className="max-h-full max-w-full rounded-xl object-contain shadow-sm"
                 />
               )}
             </div>
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2 shrink-0">
+              <button
+                onClick={() => setSelectedReceiptUrl(null)}
+                className="min-h-[44px] px-4 py-2 bg-[#2B2D33] hover:bg-[#1E2024] text-white text-xs font-bold rounded-xl transition cursor-pointer"
+              >
+                Cerrar
+              </button>
               <a
                 href={selectedReceiptUrl}
                 download="documento"
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#F2412C] hover:bg-[#d93824] text-white text-xs font-bold rounded-xl transition"
+                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-[#F2412C] hover:bg-[#d93824] text-white text-xs font-bold rounded-xl transition"
               >
                 <FileDown className="w-3.5 h-3.5" />
                 <span>Descargar</span>
               </a>
-              <button
-                onClick={() => setSelectedReceiptUrl(null)}
-                className="px-4 py-2 bg-[#2B2D33] hover:bg-[#1E2024] text-white text-xs font-bold rounded-xl transition cursor-pointer"
-              >
-                Cerrar
-              </button>
             </div>
           </div>
         </div>

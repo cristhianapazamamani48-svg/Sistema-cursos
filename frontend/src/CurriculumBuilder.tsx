@@ -1306,8 +1306,8 @@ export default function CurriculumBuilder({
 
       {/* MODAL DE CONFIRMACIÓN DE ELIMINACIÓN */}
       {deleteConfirm && deleteConfirm.isOpen && (
-        <div className="fixed inset-0 z-50 bg-[#1A1C20]/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white border border-[#D1D5DB] rounded-3xl shadow-xs p-6 max-w-md w-full shadow-2xl space-y-4 animate-fade-in">
+        <div className="fixed inset-0 z-50 bg-[#1A1C20]/80 backdrop-blur-sm flex items-center justify-center p-0 sm:p-4">
+          <div className="bg-white border-0 sm:border border-[#D1D5DB] rounded-none sm:rounded-3xl p-5 sm:p-6 max-w-md w-full min-h-dvh sm:min-h-0 flex flex-col justify-center shadow-2xl space-y-4 animate-fade-in">
             <div className="flex items-center gap-3 text-rose-400">
               <div className="w-10 h-10 rounded-2xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center">
                 <Trash2 className="w-5 h-5" />

@@ -705,19 +705,20 @@ export default function TeacherGradebookView({
 
       {/* MODAL / FICHA INDIVIDUAL DEL ESTUDIANTE */}
       {selectedStudent && (
-        <div className="fixed inset-0 z-50 bg-[#1A1C20]/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white border border-[#D1D5DB] rounded-3xl shadow-2xl p-6 max-w-2xl w-full space-y-5 animate-fade-in max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-[#1A1C20]/80 backdrop-blur-sm flex items-center justify-center p-0 sm:p-4">
+          <div className="bg-white border-0 sm:border border-[#D1D5DB] rounded-none sm:rounded-3xl shadow-2xl p-4 sm:p-6 max-w-2xl w-full space-y-5 animate-fade-in h-dvh sm:h-auto max-h-dvh sm:max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#E4E6EA] pb-3">
               <div>
                 <span className="text-[10px] font-black uppercase tracking-wider text-[#F2412C] bg-[#F2412C]/10 px-2 py-0.5 rounded">
                   Ficha Académica
                 </span>
                 <h3 className="text-lg font-black text-[#2B2D33] mt-1">{selectedStudent.fullName}</h3>
-                <p className="text-xs text-[#555861] font-mono">{selectedStudent.email}</p>
+                <p className="text-xs text-[#555861] font-mono break-all">{selectedStudent.email}</p>
               </div>
               <button
                 onClick={() => setSelectedStudent(null)}
-                className="p-1.5 rounded-xl hover:bg-slate-100 text-[#555861] cursor-pointer"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:bg-slate-100 text-[#555861] cursor-pointer"
+                aria-label="Cerrar"
               >
                 ✕
               </button>

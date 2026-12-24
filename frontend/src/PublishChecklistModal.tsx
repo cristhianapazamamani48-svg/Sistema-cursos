@@ -136,8 +136,8 @@ export default function PublishChecklistModal({
     : 0;
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#2B2D33]/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto animate-fade-in">
-      <div className="bg-white border border-[#D1D5DB] rounded-3xl max-w-xl w-full shadow-2xl overflow-hidden my-6 flex flex-col max-h-[90vh]">
+    <div className="fixed inset-0 z-50 bg-[#2B2D33]/60 backdrop-blur-sm flex items-center justify-center p-0 sm:p-4 overflow-y-auto animate-fade-in">
+      <div className="bg-white border-0 sm:border border-[#D1D5DB] rounded-none sm:rounded-3xl max-w-xl w-full shadow-2xl overflow-hidden sm:my-6 flex flex-col min-h-dvh sm:min-h-0 max-h-dvh sm:max-h-[90vh]">
         {/* Cabecera del Modal */}
         <div className="p-6 bg-[#2B2D33] text-white flex items-center justify-between border-b border-[#40444B]">
           <div className="flex items-center gap-3">
@@ -155,8 +155,9 @@ export default function PublishChecklistModal({
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-xl hover:bg-[#363940] text-[#E4E6EA] transition cursor-pointer"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:bg-[#363940] text-[#E4E6EA] transition cursor-pointer"
             title="Cerrar"
+            aria-label="Cerrar"
           >
             <X className="w-5 h-5" />
           </button>

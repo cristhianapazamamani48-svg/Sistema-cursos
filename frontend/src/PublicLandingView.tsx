@@ -155,14 +155,14 @@ export function PublicHeader({
           <button
             type="button"
             onClick={onOpenLogin}
-            className="px-3 py-1.5 rounded-xl bg-[#F2412C] hover:bg-[#D93522] text-white text-xs font-bold transition cursor-pointer"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#F2412C] hover:bg-[#D93522] text-white text-xs font-bold transition cursor-pointer"
           >
             Ingresar
           </button>
           <button
             type="button"
             onClick={() => setMobileOpen((prev) => !prev)}
-            className="p-2 rounded-xl bg-[#363940] hover:bg-[#40444B] text-white transition cursor-pointer"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-[#363940] hover:bg-[#40444B] text-white transition cursor-pointer"
             aria-label={mobileOpen ? 'Cerrar menú' : 'Abrir menú'}
           >
             {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -179,7 +179,7 @@ export function PublicHeader({
               onNavigate('landing');
               setMobileOpen(false);
             }}
-            className={`w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+            className={`w-full min-h-[44px] text-left px-3.5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
               activeTab === 'landing' ? 'bg-[#363940] text-white' : 'text-[#E4E6EA]'
             }`}
           >
@@ -191,7 +191,7 @@ export function PublicHeader({
               onNavigate('catalog');
               setMobileOpen(false);
             }}
-            className={`w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+            className={`w-full min-h-[44px] text-left px-3.5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
               activeTab === 'catalog' ? 'bg-[#363940] text-white' : 'text-[#E4E6EA]'
             }`}
           >
@@ -200,7 +200,7 @@ export function PublicHeader({
           <button
             type="button"
             onClick={() => scrollToSection('como-funciona')}
-            className="w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold text-[#E4E6EA] hover:bg-[#363940] transition cursor-pointer"
+            className="w-full min-h-[44px] text-left px-3.5 py-2.5 rounded-xl text-xs font-bold text-[#E4E6EA] hover:bg-[#363940] transition cursor-pointer"
           >
             Cómo funciona
           </button>
@@ -210,7 +210,7 @@ export function PublicHeader({
               setMobileOpen(false);
               onOpenVerify();
             }}
-            className="w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold text-emerald-300 hover:bg-[#363940] transition cursor-pointer flex items-center gap-2"
+            className="w-full min-h-[44px] text-left px-3.5 py-2.5 rounded-xl text-xs font-bold text-emerald-300 hover:bg-[#363940] transition cursor-pointer flex items-center gap-2"
           >
             <ShieldCheck className="w-4 h-4" />
             <span>Verificar Certificado</span>
@@ -218,7 +218,7 @@ export function PublicHeader({
           <button
             type="button"
             onClick={() => scrollToSection('faq')}
-            className="w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold text-[#E4E6EA] hover:bg-[#363940] transition cursor-pointer"
+            className="w-full min-h-[44px] text-left px-3.5 py-2.5 rounded-xl text-xs font-bold text-[#E4E6EA] hover:bg-[#363940] transition cursor-pointer"
           >
             Preguntas frecuentes
           </button>
@@ -230,7 +230,7 @@ export function PublicHeader({
                 setMobileOpen(false);
                 onOpenLogin();
               }}
-              className="py-2.5 rounded-xl bg-[#363940] text-white text-xs font-bold text-center cursor-pointer"
+              className="min-h-[44px] py-2.5 rounded-xl bg-[#363940] text-white text-xs font-bold text-center cursor-pointer"
             >
               Iniciar sesión
             </button>
@@ -240,7 +240,7 @@ export function PublicHeader({
                 setMobileOpen(false);
                 onOpenRegister();
               }}
-              className="py-2.5 rounded-xl bg-[#F2412C] text-white text-xs font-black text-center cursor-pointer"
+              className="min-h-[44px] py-2.5 rounded-xl bg-[#F2412C] text-white text-xs font-black text-center cursor-pointer"
             >
               Registrarse
             </button>

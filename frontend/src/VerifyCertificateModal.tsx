@@ -79,8 +79,8 @@ export default function VerifyCertificateModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="relative w-full max-w-xl bg-white border border-[#D1D5DB] rounded-3xl shadow-2xl overflow-hidden animate-fade-in text-[#2B2D33]">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/80 backdrop-blur-sm flex items-center justify-center p-0 sm:p-4">
+      <div className="relative w-full max-w-xl min-h-dvh sm:min-h-0 bg-white border-0 sm:border border-[#D1D5DB] rounded-none sm:rounded-3xl shadow-2xl overflow-hidden animate-fade-in text-[#2B2D33]">
         {/* Cabecera */}
         <div className="flex items-center justify-between p-6 border-b border-[#E4E6EA] bg-[#F8F9FA]">
           <div className="flex items-center gap-3">
@@ -99,7 +99,8 @@ export default function VerifyCertificateModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-xl text-[#555861] hover:text-[#2B2D33] hover:bg-[#E4E6EA] transition cursor-pointer"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#555861] hover:text-[#2B2D33] hover:bg-[#E4E6EA] transition cursor-pointer"
+            aria-label="Cerrar"
           >
             <X className="w-5 h-5" />
           </button>
@@ -111,7 +112,7 @@ export default function VerifyCertificateModal({
             <label className="text-xs font-bold text-[#2B2D33] block">
               Ingresa el Código Único del Certificado
             </label>
-            <div className="flex gap-2">
+            <div className="flex flex-col sm:flex-row gap-2">
               <div className="relative flex-1">
                 <input
                   type="text"

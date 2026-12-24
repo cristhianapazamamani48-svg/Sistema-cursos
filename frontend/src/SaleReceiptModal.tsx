@@ -92,7 +92,7 @@ export default function SaleReceiptModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/75 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-6 print:p-0 print:bg-white print:static">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/75 backdrop-blur-xs flex items-start sm:items-center justify-center p-0 sm:p-6 print:p-0 print:bg-white print:static">
       <style>{`
         @page {
           size: A4 portrait;
@@ -123,9 +123,9 @@ export default function SaleReceiptModal({
         }
       `}</style>
 
-      <div className="relative w-full max-w-3xl bg-white border border-[#D1D5DB] rounded-3xl shadow-2xl overflow-hidden my-auto print:border-none print:shadow-none print:rounded-none">
+      <div className="relative w-full max-w-3xl min-h-dvh sm:min-h-0 bg-white border-0 sm:border border-[#D1D5DB] rounded-none sm:rounded-3xl shadow-2xl overflow-hidden sm:my-auto print:border-none print:shadow-none print:rounded-none">
         {/* Barra superior de acciones */}
-        <div className="no-print flex items-center justify-between gap-3 px-5 py-4 bg-[#2B2D33] text-white border-b border-[#363940]">
+        <div className="no-print flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-3.5 sm:py-4 bg-[#2B2D33] text-white border-b border-[#363940]">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-[#F2412C] flex items-center justify-center shrink-0">
               <Receipt className="w-5 h-5 text-white" />
@@ -145,7 +145,7 @@ export default function SaleReceiptModal({
               <button
                 type="button"
                 onClick={handlePrintPdf}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#F2412C] hover:bg-[#D93522] text-white text-xs font-bold shadow-md transition cursor-pointer"
+                className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#F2412C] hover:bg-[#D93522] text-white text-xs font-bold shadow-md transition cursor-pointer"
               >
                 <FileDown className="w-4 h-4" />
                 <span>Descargar PDF / Imprimir</span>
@@ -154,7 +154,7 @@ export default function SaleReceiptModal({
             <button
               type="button"
               onClick={onClose}
-              className="p-2 rounded-xl bg-[#363940] hover:bg-[#40444B] text-[#E4E6EA] transition cursor-pointer"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-[#363940] hover:bg-[#40444B] text-[#E4E6EA] transition cursor-pointer"
               aria-label="Cerrar recibo"
             >
               <X className="w-4 h-4" />
